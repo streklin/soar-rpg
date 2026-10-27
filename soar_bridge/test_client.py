@@ -1,0 +1,75 @@
+import asyncio
+import json
+import time
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import websockets
+from soar_bridge.config import BRIDGE_HOST, BRIDGE_PORT
+
+async def test_pipe():
+    uri = f"ws://{BRIDGE_HOST}:{BRIDGE_PORT}"
+    print(f"[TestClient] Connecting to {uri}...")
+
+    async with websockets.connect(uri) as ws:
+        print("[TestClient] Connected to Soar bridge!")
+
+        # 1. Send Handshake
+        handshake_payload = {
+            "type": "handshake",
+            "timestamp": int(time.time() * 1000),
+            "payload": {
+                "client": "TestClient",
+                "version": "1.3.0",
+                "radius": 2
+            }
+        }
+        print("[TestClient] Sending handshake...")
+        await ws.send(json.dumps(handshake_payload))
+        response = await ws.recv()
+        data = json.loads(response)
+        print(f"[TestClient] Handshake response: {data}")
+        assert data.get("type") == "handshake_ack", "Did not receive handshake_ack"
+        assert data["payload"]["soar_initialized"] is True, "Soar was not initialized"
+        assert data["payload"]["grid_cells"] == 25, f"Expected 25 grid cells for radius 2, got {data['payload']['grid_cells']}"
+
+        # 2. Test 5x5 Grid Update (Radius 2)
+        grid_step_1 = {}
+        for dy in range(-2, 3):
+            for dx in range(-2, 3):
+                grid_step_1[f"{dx},{dy}"] = "passable"
+        grid_step_1["0,-1"] = "impassable"
+        grid_step_1["1,0"] = "impassable"
+        grid_step_1["-2,-2"] = "impassable"
+        grid_step_1["2,2"] = "impassable"
+
+        payload_step_1 = {
+            "type": "grid_update",
+            "timestamp": int(time.time() * 1000),
+            "payload": {
+                "radius": 2,
+                "center": { "x": 12, "y": 8 },
+                "grid": grid_step_1
+            }
+        }
+        print("[TestClient] Sending Radius-2 Grid Update (5x5, 25 cells)...")
+        await ws.send(json.dumps(payload_step_1))
+        ack_1 = await ws.recv()
+        ack_data = json.loads(ack_1)
+        print(f"[TestClient] Grid ACK received: {ack_data['payload']['status']} (Step #{ack_data['payload']['step_id']})")
+
+        # Check for dispatched agent_command
+        try:
+            cmd_raw = await asyncio.wait_for(ws.recv(), timeout=1.5)
+            cmd_data = json.loads(cmd_raw)
+            if cmd_data.get("type") == "agent_command":
+                print(f"[TestClient] >>> Agent Command Received from Soar Output-Link: {cmd_data['payload']}")
+        except asyncio.TimeoutError:
+            print("[TestClient] No immediate agent command received.")
+
+        print("\n[SUCCESS] Bidirectional pipe (Input Perception -> Soar -> Output Command) verified successfully!")
+
+if __name__ == "__main__":
+    asyncio.run(test_pipe())

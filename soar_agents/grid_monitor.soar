@@ -1,0 +1,83 @@
+# =============================================================================
+# Soar Agent: Perception Data Acknowledgment Rule
+# =============================================================================
+# Monitors the input-link state (step-id and active coordinates).
+# When perception data is received, this elaboration fires and prints
+# a verification acknowledgment to the terminal.
+#
+# Also includes default wait rules to avoid state no-change impasses.
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Default Wait Operator (Prevents state no-change impasses / infinite subgoaling)
+# -----------------------------------------------------------------------------
+sp {top-state*propose*wait
+   (state <s> ^attribute state
+              ^choices none
+             -^operator.name wait)
+-->
+   (<s> ^operator <o>)
+   (<o> ^name wait)
+}
+
+sp {top-state*apply*wait*random
+   (state <s> ^operator <o>)
+   (<o> ^name wait)
+-->
+   (<o> ^random elaboration)
+}
+
+# -----------------------------------------------------------------------------
+# Elaboration Rule: Acknowledge Perception Data Received
+# -----------------------------------------------------------------------------
+sp {elaborate*acknowledge*data-received
+    (state <s> ^io.input-link <il>)
+    (<il> ^step-id <step>
+          ^my-location <loc>)
+    (<loc> ^x <cx> ^y <cy>)
+-->
+    (write (crlf)
+           |>>> [SOAR AGENT] Perception Data Acknowledged! Step #| <step> | at Position [| <cx> |, | <cy> |] <<<| (crlf))
+}
+
+# -----------------------------------------------------------------------------
+# Test Operator: Propose Move Left on First Perception
+# -----------------------------------------------------------------------------
+sp {top-state*propose*test-move-left
+   (state <s> ^io.input-link.my-location <loc>
+              ^io.output-link <ol>
+             -^status test-move-left-executed)
+-->
+   (<s> ^operator <o> + >)
+   (<o> ^name test-move-left)
+}
+
+# -----------------------------------------------------------------------------
+# Apply Move Left: Place (move ^direction left) on output-link
+# -----------------------------------------------------------------------------
+sp {top-state*apply*test-move-left
+   (state <s> ^operator.name test-move-left
+              ^io.output-link <ol>)
+-->
+   (<ol> ^move <m>)
+   (<m> ^direction left)
+   (<s> ^status test-move-left-executed)
+   (write (crlf)
+          |========================================================================================| (crlf)
+          |[SOAR AGENT] Output Command Generated: (move ^direction left) -> Sending to RPG Maker! | (crlf)
+          |========================================================================================| (crlf))
+}
+
+# -----------------------------------------------------------------------------
+# Cleanup Completed Commands from Output Link
+# -----------------------------------------------------------------------------
+sp {top-state*apply*clean-completed-commands
+   (state <s> ^operator <o>
+              ^io.output-link <ol>)
+   (<ol> ^<cmd-name> <cmd>)
+   (<cmd> ^status complete)
+-->
+   (<ol> ^<cmd-name> <cmd> -)
+}
+
+

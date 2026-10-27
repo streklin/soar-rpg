@@ -1,0 +1,72 @@
+# -----------------------------------------------------------------------------
+# Default Wait Operator (Prevents state no-change impasses / infinite subgoaling)
+# -----------------------------------------------------------------------------
+sp {top-state*propose*wait
+   (state <s> ^attribute state
+              ^choices none
+             -^operator.name wait)
+-->
+   (<s> ^operator <o>)
+   (<o> ^name wait)
+}
+
+sp {top-state*apply*wait*random
+   (state <s> ^operator <o>)
+   (<o> ^name wait)
+-->
+   (<o> ^random elaboration)
+   (write (crlf) |##################### [SOAR AGENT] Operator (wait) applied #####################| (crlf))
+}
+
+
+# -----------------------------------------------------------------------------
+# Elaboration Rule: Acknowledge Perception Data Received
+# -----------------------------------------------------------------------------
+sp {elaborate*acknowledge*data-received
+    (state <s> ^io.input-link <il>)
+    (<il> ^step-id <step>
+          ^my-location <loc>)
+    (<loc> ^x <cx> ^y <cy>)
+-->
+    (write (crlf)
+           |>>> [SOAR AGENT] Perception Data Acknowledged! Step #| <step> | at Position [| <cx> |, | <cy> |] <<<| (crlf))
+}
+
+
+# -----------------------------------------------------------------------------
+# Cleanup Completed Commands from Output Link
+# -----------------------------------------------------------------------------
+sp {top-state*apply*clean-completed-commands
+   (state <s> ^operator <o>
+              ^io.output-link <ol>)
+   (<ol> ^<cmd-name> <cmd>)
+   (<cmd> ^status complete)
+-->
+   (<ol> ^<cmd-name> <cmd> -)
+}
+
+
+# -----------------------------------------------------------------------------
+# Test Move-To Operator
+# -----------------------------------------------------------------------------
+sp {top-state*propose*test-move 
+    (state <s> ^io.output-link <ol>
+              -^status test-move-executed)
+-->
+    (<s> ^operator <o> + >)
+    (<o> ^name test-move)
+    (write (crlf) |##################### [SOAR AGENT] Operator (test-move) proposed #####################| (crlf))
+}
+
+sp {top-state*apply*test-move
+    (state <s> ^operator.name test-move
+               ^io.output-link <ol>)
+-->
+    (<ol> ^move-to <m>)
+    (<m> ^x 4 ^y 3)
+    (<s> ^status test-move-executed)
+    (write (crlf)
+           |========================================================================================| (crlf)
+           |[SOAR AGENT] Output Command Generated: (move-to 4 3) -> Sending to RPG Maker! | (crlf)
+           |========================================================================================| (crlf))
+}
