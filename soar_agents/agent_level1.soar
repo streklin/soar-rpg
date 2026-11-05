@@ -50,8 +50,9 @@ sp {top-state*apply*clean-completed-commands
 # Test Move-To Operator
 # -----------------------------------------------------------------------------
 sp {top-state*propose*test-move 
-    (state <s> ^io.output-link <ol>
+    (state <s> ^io.input-link <il>
               -^status test-move-executed)
+              (<il> ^my-location <loc>)
 -->
     (<s> ^operator <o> + >)
     (<o> ^name test-move)
@@ -63,10 +64,56 @@ sp {top-state*apply*test-move
                ^io.output-link <ol>)
 -->
     (<ol> ^move-to <m>)
-    (<m> ^x 4 ^y 3)
+    (<m> ^x 2 ^y 2)
     (<s> ^status test-move-executed)
     (write (crlf)
            |========================================================================================| (crlf)
-           |[SOAR AGENT] Output Command Generated: (move-to 4 3) -> Sending to RPG Maker! | (crlf)
+           |[SOAR AGENT] Output Command Generated: (move-to 2 2) -> Sending to RPG Maker! | (crlf)
+           |========================================================================================| (crlf))
+}
+
+# -----------------------------------------------------------------------------
+# Test Move-To Unvisited Operator
+# -----------------------------------------------------------------------------
+sp {top-state*propose*move-to-unvisited
+    (state <s> ^io.input-link <il>)
+    (<il> ^my-location <loc>)
+    (<loc> ^<< north south east west >> <d>)
+    (<d> ^x <x> ^y <y>)
+    -(<d> ^content impassable)
+    -(<s> ^visited.x <x> ^visited.y <y>)
+-->
+    (<s> ^operator <o> +)
+    (<o> ^name move-to-unvisited ^direction <d>)
+    (write (crlf)
+           |========================================================================================| (crlf)
+           |[SOAR AGENT] Proposed move to univisited! | (crlf)
+           |========================================================================================| (crlf))
+}
+
+
+
+# -----------------------------------------------------------------------------
+# Mark Visisted Operator
+# -----------------------------------------------------------------------------
+sp {top-state*propose*mark-visited
+    (state <s> ^io.input-link <il>) 
+    (<il> ^my-location <loc>)
+-->
+    (<s> ^operator <o> + >)
+    (<o> ^name mark-visited ^location <loc>)
+    (write (crlf) |##################### [SOAR AGENT] Operator (mark-visisted) proposed #####################| (crlf))
+}
+
+sp {top-state*apply*mark-visisted
+    (state <s> ^operator <o>)
+    (<o> ^name mark-visited ^location <loc>)
+    (<loc> ^x <x> ^y <y>)
+-->
+    (<s> ^visited <v>)
+    (<v> ^x <x> ^y <y>)
+    (write (crlf)
+           |========================================================================================| (crlf)
+           |[SOAR AGENT] Output Command Generated: (mark-visited) -> Sending to RPG Maker! | (crlf)
            |========================================================================================| (crlf))
 }
