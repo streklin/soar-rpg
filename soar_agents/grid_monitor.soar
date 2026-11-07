@@ -41,6 +41,35 @@ sp {elaborate*acknowledge*data-received
 }
 
 # -----------------------------------------------------------------------------
+# Elaboration Rule: Monitor Visible Interactive Events
+# -----------------------------------------------------------------------------
+sp {elaborate*monitor*visible-event
+    (state <s> ^io.input-link <il>)
+    (<il> ^step-id <step>
+          ^interactive-events-present true
+          ^event <ev>)
+    (<ev> ^name <name> ^x <ex> ^y <ey>)
+-->
+    (write (crlf)
+           |>>> [SOAR AGENT] Visible Interactive Event: "| <name> |" at [| <ex> |, | <ey> |] <<<| (crlf))
+}
+
+# -----------------------------------------------------------------------------
+# Elaboration Rule: Monitor Open Text Window (NPC Talking)
+# -----------------------------------------------------------------------------
+sp {elaborate*monitor*text-window-open
+    (state <s> ^io.input-link <il>)
+    (<il> ^step-id <step>
+          ^text-window <tw>)
+    (<tw> ^status open
+          ^speaker <speaker>
+          ^text <text>)
+-->
+    (write (crlf)
+           |>>> [SOAR AGENT] Text Window OPEN! Speaker: "| <speaker> |" -- Text: "| <text> |" <<<| (crlf))
+}
+
+# -----------------------------------------------------------------------------
 # Test Operator: Propose Move Left on First Perception
 # -----------------------------------------------------------------------------
 sp {top-state*propose*test-move-left

@@ -4,7 +4,7 @@
 
 /*:
  * @target MZ
- * @plugindesc Establishes a communication pipe and sends perception grid (radius 2 / 5x5) to the Soar Cognitive Architecture via Python SML.
+ * @plugindesc Establishes a communication pipe and sends perception grid (radius 2 / 5x5), visible interactive events, and text window state to the Soar Cognitive Architecture via Python SML.
  * @author Antigravity
  *
  * @param Host
@@ -34,7 +34,7 @@
  * @param AutoSendGrid
  * @text Auto Send Grid on Move
  * @type boolean
- * @desc Send perception grid update when active character moves
+ * @desc Send perception grid update when active character moves or environment state changes
  * @default true
  *
  * @help SoarLink.js
@@ -42,18 +42,20 @@
  * This plugin sets up the communication pipe between RPG Maker and the Soar
  * Cognitive Architecture via Python SML.
  *
- * Perception Grid (Radius 2 / 5x5):
+ * Perception Data (Radius 2 / 5x5):
  * - Extracted centered around the active character ($gamePlayer).
  * - Cells from dx, dy in [-2, 2] evaluated for passable / impassable status.
- * - Sent to Python SML to populate Soar's input-link (Eaters grid topology).
+ * - Visible interactive events within the 5x5 grid (id, name, note, x, y, dx, dy).
+ * - Text window state (open/closed, speaker name, displayed text).
+ * - Sent to Python SML to populate Soar's input-link.
  *
  * Script Call & Console API:
  *   SoarLink.isConnected()         - Returns true if connected to the Soar bridge
  *   SoarLink.connect()             - Manually initiates connection
  *   SoarLink.disconnect()          - Closes connection cleanly
  *   SoarLink.ping()                - Sends ping and logs round-trip latency
- *   SoarLink.sendGridUpdate()      - Scans and sends the 5x5 grid around active character
- *   SoarLink.getPerceptionGrid(r)  - Returns perception grid object for radius r
+ *   SoarLink.sendGridUpdate()      - Scans and sends the 5x5 grid + events + text state
+ *   SoarLink.getPerceptionGrid(r)  - Returns perception state object for radius r
  *   SoarLink.send(type, data)      - Sends custom envelope to Soar bridge
  *   SoarLink.on(type, callback)    - Registers listener for bridge messages
  */
@@ -85,6 +87,8 @@ if (window._SoarLinkLoaded) {
                 this.soarAgentReady = false;
                 this.agentName = null;
                 this.lastSentPos = { x: null, y: null };
+                this.lastSentSignature = null;
+                this.activeTextSnapshot = { text: "", speaker: "" };
                 this.commandQueue = [];
 
                 this._setupInternalHandlers();
@@ -150,7 +154,7 @@ if (window._SoarLinkLoaded) {
                     // Send Handshake
                     this.send("handshake", {
                         client: "RPGMakerMZ",
-                        version: "1.3.0",
+                        version: "1.4.0",
                         radius: this.radius
                     });
                 };
@@ -244,7 +248,7 @@ if (window._SoarLinkLoaded) {
             }
 
             // =========================================================================
-            // Radius-2 (5x5) Perception Grid Extraction
+            // Radius-2 (5x5) Perception Grid, Interactive Events, & Text Window
             // =========================================================================
 
             isTilePassable(x, y) {
@@ -267,6 +271,89 @@ if (window._SoarLinkLoaded) {
                 return true;
             }
 
+            isEventInteractive(event) {
+                if (!event || event._erased || event._pageIndex < 0) {
+                    return false;
+                }
+                // Trigger: 0 = Action Button, 1 = Player Touch, 2 = Event Touch
+                if (typeof event.isTriggerIn === "function" && !event.isTriggerIn([0, 1, 2])) {
+                    return false;
+                }
+                const list = typeof event.list === "function" ? event.list() : null;
+                // In RPG Maker, an empty event page still has a single end-of-list command {code: 0}
+                return Array.isArray(list) && list.length > 1;
+            }
+
+            getVisibleInteractiveEvents(radius = this.radius) {
+                if (!window.$gamePlayer || !window.$gameMap) {
+                    return [];
+                }
+
+                const centerX = window.$gamePlayer.x;
+                const centerY = window.$gamePlayer.y;
+                const visibleEvents = [];
+
+                for (let dy = -radius; dy <= radius; dy++) {
+                    for (let dx = -radius; dx <= radius; dx++) {
+                        const tx = window.$gameMap.roundX(centerX + dx);
+                        const ty = window.$gameMap.roundY(centerY + dy);
+                        if (!window.$gameMap.isValid(tx, ty)) {
+                            continue;
+                        }
+
+                        const eventsAtTile = window.$gameMap.eventsXy(tx, ty);
+                        for (const ev of eventsAtTile) {
+                            if (this.isEventInteractive(ev)) {
+                                const dataEv = typeof ev.event === "function" ? ev.event() : null;
+                                visibleEvents.push({
+                                    id: ev.eventId(),
+                                    name: (dataEv && dataEv.name) ? String(dataEv.name) : `Event_${ev.eventId()}`,
+                                    note: (dataEv && dataEv.note) ? String(dataEv.note) : "",
+                                    x: tx,
+                                    y: ty,
+                                    dx: dx,
+                                    dy: dy,
+                                    trigger: ev._trigger
+                                });
+                            }
+                        }
+                    }
+                }
+
+                return visibleEvents;
+            }
+
+            getTextWindowState() {
+                let isOpen = false;
+                let text = "";
+                let speaker = "";
+
+                const scene = (typeof SceneManager !== "undefined") ? SceneManager._scene : null;
+                const msgWindow = scene && scene._messageWindow ? scene._messageWindow : null;
+
+                if (window.$gameMessage && window.$gameMessage.hasText()) {
+                    isOpen = true;
+                    text = window.$gameMessage.allText();
+                    speaker = window.$gameMessage.speakerName ? window.$gameMessage.speakerName() : "";
+                    this.activeTextSnapshot.text = text;
+                    this.activeTextSnapshot.speaker = speaker;
+                } else if (msgWindow && typeof msgWindow.isOpen === "function" && msgWindow.isOpen() && !msgWindow.isClosing()) {
+                    isOpen = true;
+                    text = this.activeTextSnapshot.text || (msgWindow._textState ? msgWindow._textState.text : "");
+                    speaker = this.activeTextSnapshot.speaker || (window.$gameMessage && window.$gameMessage.speakerName ? window.$gameMessage.speakerName() : "");
+                } else {
+                    isOpen = false;
+                    this.activeTextSnapshot.text = "";
+                    this.activeTextSnapshot.speaker = "";
+                }
+
+                return {
+                    status: isOpen ? "open" : "closed",
+                    speaker: isOpen ? String(speaker || "") : "",
+                    text: isOpen ? String(text || "").replace(/\r?\n/g, " ").trim() : ""
+                };
+            }
+
             getPerceptionGrid(radius = this.radius) {
                 if (!window.$gamePlayer || !window.$gameMap) {
                     return null;
@@ -285,10 +372,20 @@ if (window._SoarLinkLoaded) {
                     }
                 }
 
+                const events = this.getVisibleInteractiveEvents(radius);
+                const textWindow = this.getTextWindowState();
+                const isMoving = Boolean(
+                    window.$gamePlayer.isMoving() ||
+                    (window.$gameTemp && typeof window.$gameTemp.isDestinationValid === "function" && window.$gameTemp.isDestinationValid())
+                );
+
                 return {
                     radius: radius,
                     center: { x: centerX, y: centerY },
-                    grid: grid
+                    is_moving: isMoving,
+                    grid: grid,
+                    events: events,
+                    text_window: textWindow
                 };
             }
 
@@ -298,6 +395,15 @@ if (window._SoarLinkLoaded) {
 
             get5x5Grid() {
                 return this.getPerceptionGrid(2);
+            }
+
+            _computeStateSignature(gridData) {
+                if (!gridData) return "";
+                const evSig = (gridData.events || []).map(e => `${e.id}:${e.name}@${e.x},${e.y}`).join("|");
+                const tw = gridData.text_window || { status: "closed", speaker: "", text: "" };
+                const twSig = `${tw.status}:${tw.speaker}:${tw.text}`;
+                const movingSig = gridData.is_moving ? "moving" : "stopped";
+                return `${gridData.center.x},${gridData.center.y}#${movingSig}#${evSig}#${twSig}`;
             }
 
             sendGridUpdate() {
@@ -312,6 +418,7 @@ if (window._SoarLinkLoaded) {
 
                 this.lastSentPos.x = gridData.center.x;
                 this.lastSentPos.y = gridData.center.y;
+                this.lastSentSignature = this._computeStateSignature(gridData);
 
                 return this.send("grid_update", gridData);
             }
@@ -321,12 +428,21 @@ if (window._SoarLinkLoaded) {
                     return;
                 }
 
-                if (!window.$gamePlayer) {
+                if (!window.$gamePlayer || !window.$gameMap) {
                     return;
                 }
 
-                if (this.lastSentPos.x !== window.$gamePlayer.x || this.lastSentPos.y !== window.$gamePlayer.y) {
-                    this.sendGridUpdate();
+                const gridData = this.getPerceptionGrid();
+                if (!gridData) {
+                    return;
+                }
+
+                const currentSig = this._computeStateSignature(gridData);
+                if (currentSig !== this.lastSentSignature) {
+                    this.lastSentPos.x = gridData.center.x;
+                    this.lastSentPos.y = gridData.center.y;
+                    this.lastSentSignature = currentSig;
+                    this.send("grid_update", gridData);
                 }
             }
 
@@ -339,9 +455,17 @@ if (window._SoarLinkLoaded) {
 
                 const cmd = String(payload.command).toLowerCase();
 
-                // move_to / move-to sets destination directly (same as a user clicking on a tile in the interface)
-                // Instant relocate/teleport also dispatches immediately. Directional moves queue if moving.
-                if (cmd === "move_to" || cmd === "move-to" || cmd === "locate" || cmd === "teleport") {
+                // Immediate commands: move_to, locate/teleport, advance-text/dismiss-text, interact
+                if (
+                    cmd === "move_to" ||
+                    cmd === "move-to" ||
+                    cmd === "locate" ||
+                    cmd === "teleport" ||
+                    cmd === "advance-text" ||
+                    cmd === "advance_text" ||
+                    cmd === "dismiss-text" ||
+                    cmd === "dismiss_text"
+                ) {
                     this._dispatchCommand(payload);
                 } else if (!window.$gamePlayer || window.$gamePlayer.isMoving()) {
                     this.commandQueue.push(payload);
@@ -418,6 +542,62 @@ if (window._SoarLinkLoaded) {
                     } else {
                         console.warn(`[SoarLink] Invalid coordinates for teleport: x=${payload.x}, y=${payload.y}`);
                     }
+                }
+                // 4. Advance / Dismiss Text Window command
+                else if (cmd === "advance-text" || cmd === "advance_text" || cmd === "dismiss-text" || cmd === "dismiss_text") {
+                    const scene = (typeof SceneManager !== "undefined") ? SceneManager._scene : null;
+                    const msgWindow = scene && scene._messageWindow ? scene._messageWindow : null;
+                    if (msgWindow && (msgWindow.isOpen() || (window.$gameMessage && window.$gameMessage.hasText()))) {
+                        console.info("%c[SoarLink] Advancing / dismissing active text window.", "color: #4CAF50; font-weight: bold;");
+                        msgWindow._showFast = true;
+                        msgWindow._waitCount = 0;
+                        msgWindow.pause = false;
+                        if (typeof msgWindow.terminateMessage === "function") {
+                            msgWindow.terminateMessage();
+                        }
+                    } else {
+                        console.info("[SoarLink] advance-text received, but no active text window is open.");
+                    }
+                }
+                // 5. Interact with Event command
+                else if (cmd === "interact" || cmd === "action" || cmd === "trigger") {
+                    console.info("%c[SoarLink] Triggering event interaction...", "color: #4CAF50; font-weight: bold;");
+                    if (payload.x !== undefined && payload.y !== undefined) {
+                        const tx = Number(payload.x);
+                        const ty = Number(payload.y);
+                        const dx = tx - window.$gamePlayer.x;
+                        const dy = ty - window.$gamePlayer.y;
+                        if (Math.abs(dx) + Math.abs(dy) <= 1) {
+                            if (dx === -1) window.$gamePlayer.setDirection(4);
+                            else if (dx === 1) window.$gamePlayer.setDirection(6);
+                            else if (dy === -1) window.$gamePlayer.setDirection(8);
+                            else if (dy === 1) window.$gamePlayer.setDirection(2);
+
+                            const events = window.$gameMap ? window.$gameMap.eventsXy(tx, ty) : [];
+                            for (const ev of events) {
+                                if (this.isEventInteractive(ev)) {
+                                    ev.start();
+                                    return;
+                                }
+                            }
+                        } else {
+                            // If not yet adjacent, walk toward the event via setDestination
+                            if (window.$gameTemp && typeof window.$gameTemp.setDestination === "function") {
+                                window.$gameTemp.setDestination(tx, ty);
+                                return;
+                            }
+                        }
+                    }
+
+                    // Default interaction: check current tile and tile in front of player
+                    window.$gamePlayer.checkEventTriggerHere([0, 1, 2]);
+                    if (window.$gameMap && window.$gameMap.setupStartingEvent()) {
+                        return;
+                    }
+                    window.$gamePlayer.checkEventTriggerThere([0, 1, 2]);
+                    if (window.$gameMap && window.$gameMap.setupStartingEvent()) {
+                        return;
+                    }
                 } else {
                     console.warn(`[SoarLink] Unhandled agent command type: '${cmd}'`);
                 }
@@ -434,6 +614,14 @@ if (window._SoarLinkLoaded) {
 
             teleport(x, y) {
                 this.executeOrQueueCommand({ command: "teleport", x: x, y: y });
+            }
+
+            interact(x, y) {
+                this.executeOrQueueCommand({ command: "interact", x: x, y: y });
+            }
+
+            advanceText() {
+                this.executeOrQueueCommand({ command: "advance-text" });
             }
         }
 
@@ -464,7 +652,28 @@ if (window._SoarLinkLoaded) {
             };
         }
 
-        // 3. Hook into Game_Player update (checks every frame for position changes)
+        // 3. Hook into Window_Message to capture text snapshots and immediately report dialogue changes
+        if (typeof Window_Message !== "undefined" && Window_Message.prototype) {
+            const _Window_Message_startMessage = Window_Message.prototype.startMessage;
+            Window_Message.prototype.startMessage = function() {
+                if (window.$gameMessage) {
+                    window.SoarLink.activeTextSnapshot.text = window.$gameMessage.allText();
+                    window.SoarLink.activeTextSnapshot.speaker = window.$gameMessage.speakerName ? window.$gameMessage.speakerName() : "";
+                }
+                _Window_Message_startMessage.apply(this, arguments);
+                window.SoarLink.checkAndSendGridOnMove();
+            };
+
+            const _Window_Message_terminateMessage = Window_Message.prototype.terminateMessage;
+            Window_Message.prototype.terminateMessage = function() {
+                _Window_Message_terminateMessage.apply(this, arguments);
+                window.SoarLink.activeTextSnapshot.text = "";
+                window.SoarLink.activeTextSnapshot.speaker = "";
+                window.SoarLink.checkAndSendGridOnMove();
+            };
+        }
+
+        // 4. Hook into Game_Player update (checks every frame for position, event, or text changes)
         if (typeof Game_Player !== "undefined" && Game_Player.prototype) {
             const _Game_Player_update = Game_Player.prototype.update;
             Game_Player.prototype.update = function(sceneActive) {
@@ -486,7 +695,7 @@ if (window._SoarLinkLoaded) {
             };
         }
 
-        // 4. Auto-connect immediately if autoConnect is enabled
+        // 5. Auto-connect immediately if autoConnect is enabled
         if (autoConnect) {
             window.SoarLink.connect();
         }

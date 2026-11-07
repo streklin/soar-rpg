@@ -17,22 +17,35 @@ def _soar_print_callback(event_id, user_data, agent, message):
 class SoarSMLManager:
     """
     Manages the lifecycle of the Soar Cognitive Architecture Kernel and Agent via Python SML,
-    including the radius-2 (5x5) perception grid and elaboration execution.
+    including the radius-2 (5x5) perception grid, visible interactive events, text window state,
+    and elaboration/operator execution.
     """
-    def __init__(self, agent_name: str = DEFAULT_AGENT_NAME, agent_file: str = DEFAULT_SOAR_AGENT_FILE, radius: int = 2):
+    def __init__(
+        self,
+        agent_name: str = DEFAULT_AGENT_NAME,
+        agent_file: str = DEFAULT_SOAR_AGENT_FILE,
+        radius: int = 2,
+        spawn_debugger: bool = False,
+        manual_step: bool = False
+    ):
         self.agent_name = agent_name
         self.agent_file = agent_file
         self.radius = radius
+        self.spawn_debugger = spawn_debugger
+        self.manual_step = manual_step
         self.kernel = None
         self.agent = None
         self.sml = None
         self._is_initialized = False
         self._print_callback_id = None
+        self._debugger_spawned = False
 
         # WME Graph references
         self.my_location_id = None
         self.boundary_cell_id = None
         self.step_wme = None
+        self.is_moving_wme = None
+        self.current_is_moving = "false"
         self.x_wme = None
         self.y_wme = None
         self.step_counter = 0
@@ -40,12 +53,36 @@ class SoarSMLManager:
         # Maps (dx, dy) -> { 'id': Identifier, 'content_wme': StringElement }
         self.cells = {}
 
+        # Interactive Events WME tracking
+        self.events_present_wme = None
+        self.event_wme_ids = []
+        self.current_events = []
+
+        # Text Window WME tracking
+        self.text_window_id = None
+        self.tw_status_wme = None
+        self.tw_speaker_wme = None
+        self.tw_text_wme = None
+        self.current_text_window = {
+            "status": "closed",
+            "speaker": "none",
+            "text": "none"
+        }
+
     def _setup_sml_environment(self) -> None:
         if not os.path.isdir(SOAR_BIN):
             raise FileNotFoundError(f"Soar bin directory not found at: {SOAR_BIN}")
 
         if SOAR_BIN not in sys.path:
             sys.path.insert(0, SOAR_BIN)
+
+        # Ensure SOAR_BIN is on the process PATH and SOAR_HOME is set so child processes
+        # (such as SoarJavaDebugger.jar loading Java_sml_ClientInterface.dll -> Soar.dll)
+        # can resolve dependent native DLLs on Windows.
+        current_path = os.environ.get("PATH", "")
+        if SOAR_BIN.lower() not in current_path.lower():
+            os.environ["PATH"] = f"{SOAR_BIN}{os.pathsep}{current_path}"
+        os.environ["SOAR_HOME"] = SOAR_BIN
 
         if hasattr(os, "add_dll_directory"):
             try:
@@ -87,10 +124,14 @@ class SoarSMLManager:
                 _soar_print_callback,
                 None
             )
-            # Suppress internal trace noise; only explicit write commands print
-            self.agent.ExecuteCommandLine("watch 0")
+            # Suppress internal trace noise in Python stdout if not using debugger;
+            # if spawning debugger, set watch 1 so debugger sees full trace
+            if self.spawn_debugger:
+                self.agent.ExecuteCommandLine("watch 1")
+            else:
+                self.agent.ExecuteCommandLine("watch 0")
 
-            # Initialize the radius-2 (5x5, 25 cells) Eaters-style perception grid
+            # Initialize the radius-2 (5x5, 25 cells) Eaters-style perception grid, event links, and text-window
             self._init_grid_wmes()
 
             # Load agent productions (.soar rule file) if present
@@ -102,9 +143,29 @@ class SoarSMLManager:
                 else:
                     err_desc = self.agent.GetLastErrorDescription() or "Unknown Soar syntax or load error."
                     logger.error(f"Failed to load Soar productions from '{self.agent_file}':\n{err_desc}")
+            else:
+                logger.warning(f"Soar production file not found at '{self.agent_file}'! No rules were loaded.")
+
+            # Optionally launch SoarJavaDebugger connected to this kernel
+            if self.spawn_debugger:
+                jar_path = os.path.join(SOAR_BIN, "SoarJavaDebugger.jar")
+                listener_port = self.kernel.GetListenerPort()
+                logger.info(f"Spawning SoarJavaDebugger on SML port {listener_port} (jar: {jar_path})...")
+                self._debugger_spawned = self.agent.SpawnDebugger(listener_port, jar_path)
+                if self._debugger_spawned:
+                    logger.info("SoarJavaDebugger launched successfully!")
+                else:
+                    logger.warning(
+                        f"SpawnDebugger returned False. You can still connect SoarJavaDebugger manually "
+                        f"via Remote Connection -> 127.0.0.1 : {listener_port}"
+                    )
 
             self._is_initialized = True
-            logger.info(f"Soar SML initialized successfully. Agent '{self.agent_name}' and 5x5 grid (radius {self.radius}) ready.")
+            sml_port = self.kernel.GetListenerPort()
+            logger.info(
+                f"Soar SML initialized successfully (SML Listener Port: {sml_port}). "
+                f"Agent '{self.agent_name}' and 5x5 grid (radius {self.radius}) ready."
+            )
             return True
 
         except Exception as e:
@@ -121,6 +182,8 @@ class SoarSMLManager:
         - x and y on my-location
         - Each cell connects to north, south, east, and west neighbors
         - Outer border edges link to a boundary cell with ^content impassable
+        - ^interactive-events-present ("true" | "false") on input-link
+        - ^text-window (<tw> ^status "closed" ^speaker "none" ^text "none") on input-link
         """
         il = self.agent.GetInputLink()
         logger.info(f"Building radius-{self.radius} perception grid WME graph on input-link...")
@@ -128,6 +191,8 @@ class SoarSMLManager:
         # 1. Tracking WMEs
         self.step_counter = 0
         self.step_wme = self.agent.CreateIntWME(il, "step-id", self.step_counter)
+        self.current_is_moving = "false"
+        self.is_moving_wme = self.agent.CreateStringWME(il, "is-moving", self.current_is_moving)
 
         # 2. Boundary Cell for edge connections outside the perception window
         self.boundary_cell_id = self.agent.CreateIdWME(il, "boundary")
@@ -141,14 +206,20 @@ class SoarSMLManager:
                 if dx == 0 and dy == 0:
                     cell_id = self.agent.CreateIdWME(il, "my-location")
                     self.my_location_id = cell_id
-                    self.x_wme = self.agent.CreateIntWME(self.my_location_id, "x", 0)
-                    self.y_wme = self.agent.CreateIntWME(self.my_location_id, "y", 0)
                 else:
                     cell_id = self.agent.CreateIdWME(il, f"cell_{dx}_{dy}")
+
+                cell_x_wme = self.agent.CreateIntWME(cell_id, "x", dx)
+                cell_y_wme = self.agent.CreateIntWME(cell_id, "y", dy)
+                if dx == 0 and dy == 0:
+                    self.x_wme = cell_x_wme
+                    self.y_wme = cell_y_wme
 
                 content_wme = self.agent.CreateStringWME(cell_id, "content", "passable")
                 self.cells[(dx, dy)] = {
                     "id": cell_id,
+                    "x_wme": cell_x_wme,
+                    "y_wme": cell_y_wme,
                     "content_wme": content_wme
                 }
 
@@ -176,37 +247,140 @@ class SoarSMLManager:
             target_west = west_neighbor["id"] if west_neighbor else self.boundary_cell_id
             self.agent.CreateSharedIdWME(cell_id, "west", target_west)
 
-        self.agent.Commit()
-        logger.info(f"Perception grid topology (radius {self.radius}, {len(self.cells)} cells) constructed.")
+        # 5. Interactive Events Presence Flag
+        self.events_present_wme = self.agent.CreateStringWME(il, "interactive-events-present", "false")
+        self.event_wme_ids = []
 
-    def update_grid(self, grid_dict: Dict[str, Any], center_dict: Optional[Dict[str, int]] = None) -> Dict[str, str]:
+        # 6. Text Window WME Structure
+        self.text_window_id = self.agent.CreateIdWME(il, "text-window")
+        self.tw_status_wme = self.agent.CreateStringWME(self.text_window_id, "status", "closed")
+        self.tw_speaker_wme = self.agent.CreateStringWME(self.text_window_id, "speaker", "none")
+        self.tw_text_wme = self.agent.CreateStringWME(self.text_window_id, "text", "none")
+
+        self.agent.Commit()
+        logger.info(f"Perception grid topology (radius {self.radius}, {len(self.cells)} cells), events, and text-window WMEs constructed.")
+
+    def _update_events_wmes(self, events_list: List[Dict[str, Any]]) -> None:
+        il = self.agent.GetInputLink()
+
+        # Destroy previous ^event WME subtrees
+        for ev_id in self.event_wme_ids:
+            self.agent.DestroyWME(ev_id)
+        self.event_wme_ids.clear()
+
+        has_events = "true" if (events_list and len(events_list) > 0) else "false"
+        if self.events_present_wme and self.events_present_wme.GetValue() != has_events:
+            self.agent.Update(self.events_present_wme, has_events)
+
+        sanitized_events = []
+        if events_list:
+            for ev in events_list:
+                ev_id_val = int(ev.get("id", 0))
+                ev_name = str(ev.get("name", f"Event_{ev_id_val}"))
+                ev_note = str(ev.get("note", ""))
+                ev_x = int(ev.get("x", 0))
+                ev_y = int(ev.get("y", 0))
+                ev_dx = int(ev.get("dx", 0))
+                ev_dy = int(ev.get("dy", 0))
+
+                ev_wme_id = self.agent.CreateIdWME(il, "event")
+                self.agent.CreateIntWME(ev_wme_id, "id", ev_id_val)
+                self.agent.CreateStringWME(ev_wme_id, "name", ev_name)
+                if ev_note:
+                    self.agent.CreateStringWME(ev_wme_id, "note", ev_note)
+                self.agent.CreateIntWME(ev_wme_id, "x", ev_x)
+                self.agent.CreateIntWME(ev_wme_id, "y", ev_y)
+                self.agent.CreateIntWME(ev_wme_id, "dx", ev_dx)
+                self.agent.CreateIntWME(ev_wme_id, "dy", ev_dy)
+
+                self.event_wme_ids.append(ev_wme_id)
+                sanitized_events.append({
+                    "id": ev_id_val,
+                    "name": ev_name,
+                    "note": ev_note,
+                    "x": ev_x,
+                    "y": ev_y,
+                    "dx": ev_dx,
+                    "dy": ev_dy
+                })
+
+        self.current_events = sanitized_events
+
+    def _update_text_window_wmes(self, text_window_dict: Optional[Dict[str, Any]]) -> None:
+        if not text_window_dict:
+            status = "closed"
+            speaker = "none"
+            text = "none"
+        else:
+            raw_status = str(text_window_dict.get("status", "closed")).lower()
+            status = "open" if raw_status in ("open", "true", "active", "1") else "closed"
+            raw_speaker = str(text_window_dict.get("speaker", "")).strip()
+            raw_text = str(text_window_dict.get("text", "")).strip()
+            speaker = raw_speaker if (status == "open" and raw_speaker) else "none"
+            text = raw_text if (status == "open" and raw_text) else "none"
+
+        if self.tw_status_wme and self.tw_status_wme.GetValue() != status:
+            self.agent.Update(self.tw_status_wme, status)
+        if self.tw_speaker_wme and self.tw_speaker_wme.GetValue() != speaker:
+            self.agent.Update(self.tw_speaker_wme, speaker)
+        if self.tw_text_wme and self.tw_text_wme.GetValue() != text:
+            self.agent.Update(self.tw_text_wme, text)
+
+        self.current_text_window = {
+            "status": status,
+            "speaker": speaker,
+            "text": text
+        }
+
+    def update_grid(
+        self,
+        grid_dict: Dict[str, Any],
+        center_dict: Optional[Dict[str, int]] = None,
+        events_list: Optional[List[Dict[str, Any]]] = None,
+        text_window_dict: Optional[Dict[str, Any]] = None,
+        is_moving: Optional[bool] = None
+    ) -> Dict[str, str]:
         """
-        Updates the perception grid state in Soar's working memory:
-        1. Updates x and y coordinates on my-location.
-        2. Increments step-id on input-link.
+        Updates the perception grid state, visible interactive events, and text window state
+        in Soar's working memory:
+        1. Updates x and y coordinates on my-location and all grid cells.
+        2. Increments step-id and updates is-moving ("true" | "false") on input-link.
         3. Updates cell passability.
-        4. Commits changes and runs 1 Soar decision cycle, firing elaboration rules.
+        4. Updates visible interactive events (^interactive-events-present and ^event WMEs).
+        5. Updates text window WME (^text-window ^status ^speaker ^text).
+        6. Commits changes and runs Soar decision cycles, firing elaboration and operator rules.
         """
         if not self._is_initialized or not self.agent:
             raise RuntimeError("Cannot update grid: Soar SML is not initialized.")
 
-        # Update center coordinates if provided
-        if center_dict:
-            cx = center_dict.get("x")
-            cy = center_dict.get("y")
-            if cx is not None and self.x_wme:
-                self.agent.Update(self.x_wme, int(cx))
-            if cy is not None and self.y_wme:
-                self.agent.Update(self.y_wme, int(cy))
+        # Update center coordinates and all cell (x, y) coordinates if provided
+        cx = center_dict.get("x") if center_dict else None
+        cy = center_dict.get("y") if center_dict else None
 
         # Increment step counter
         self.step_counter += 1
         if self.step_wme:
             self.agent.Update(self.step_wme, self.step_counter)
 
-        # Update cell passabilities
+        # Update is-moving flag on input-link
+        if is_moving is not None:
+            moving_str = "true" if str(is_moving).lower() in ("true", "1", "moving", "yes") else "false"
+            self.current_is_moving = moving_str
+            if self.is_moving_wme and self.is_moving_wme.GetValue() != moving_str:
+                self.agent.Update(self.is_moving_wme, moving_str)
+
+        # Update cell coordinates and passabilities
         updated_state = {}
         for (dx, dy), cell_data in self.cells.items():
+            if cx is not None and cell_data.get("x_wme"):
+                target_x = int(cx) + dx
+                if cell_data["x_wme"].GetValue() != target_x:
+                    self.agent.Update(cell_data["x_wme"], target_x)
+            if cy is not None and cell_data.get("y_wme"):
+                target_y = int(cy) + dy
+                if cell_data["y_wme"].GetValue() != target_y:
+                    self.agent.Update(cell_data["y_wme"], target_y)
+
             key = f"{dx},{dy}"
             new_status = grid_dict.get(key, "passable")
             if isinstance(new_status, dict):
@@ -219,19 +393,28 @@ class SoarSMLManager:
 
             updated_state[key] = new_status
 
+        # Update visible interactive events on input-link
+        if events_list is not None:
+            self._update_events_wmes(events_list)
+
+        # Update text window state on input-link
+        if text_window_dict is not None:
+            self._update_text_window_wmes(text_window_dict)
+
         # Commit WME changes
         self.agent.Commit()
 
-        # Step Soar: cycle 1 for input/proposal, and cycle 2 if operator application generates output
-        self.agent.RunSelf(1)
-        if self.agent.GetNumberCommands() == 0:
+        # Step Soar automatically unless manual_step mode is enabled (for interactive debugger stepping)
+        if not self.manual_step:
             self.agent.RunSelf(1)
+            if self.agent.GetNumberCommands() == 0:
+                self.agent.RunSelf(1)
 
         return updated_state
 
     def get_pending_commands(self) -> List[Dict[str, Any]]:
         """
-        Parses commands from Soar's io.output-link (e.g., move direction, move-to x/y).
+        Parses commands from Soar's io.output-link (e.g., move, move-to, interact, advance-text).
         Marks processed commands with ^status complete in working memory so Soar rules can retract them.
         """
         if not self._is_initialized or not self.agent:
@@ -278,14 +461,20 @@ class SoarSMLManager:
             "agent_file": self.agent_file,
             "radius": self.radius,
             "step_id": self.step_counter,
+            "is_moving": self.current_is_moving,
             "grid_cells_count": len(self.cells),
-            "current_grid": grid_summary
+            "current_grid": grid_summary,
+            "events": self.current_events,
+            "text_window": self.current_text_window
         }
 
     def shutdown(self) -> None:
         logger.info("Shutting down Soar SML Manager...")
         if self.kernel:
             try:
+                if self.agent and self._debugger_spawned:
+                    self.agent.KillDebugger()
+                    self._debugger_spawned = False
                 if self.agent and self._print_callback_id is not None:
                     self.agent.UnregisterForPrintEvent(self._print_callback_id)
                     self._print_callback_id = None
@@ -298,5 +487,6 @@ class SoarSMLManager:
                 self.kernel = None
                 self.agent = None
                 self.cells.clear()
+                self.event_wme_ids.clear()
                 self._is_initialized = False
         logger.info("Soar SML Manager shutdown complete.")

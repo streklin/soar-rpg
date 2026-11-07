@@ -1,0 +1,220 @@
+###########################################
+###########################################
+###########################################
+# SoarNarrate Agent: Soar Agent for interacting with RPG Maker MZ Maps and then 
+# constructing a narrative from their experiences.
+###########################################
+###########################################
+###########################################
+
+
+###########################################
+# top problem space: Agent Behaviour
+###########################################
+
+# -----------------------------------------------------------------------------
+# Cleanup Completed Commands from Output Link
+# -----------------------------------------------------------------------------
+sp {top-state*apply*clean-completed-commands
+   (state <s> ^operator <o>
+              ^io.output-link <ol>)
+   (<ol> ^<cmd-name> <cmd>)
+   (<cmd> ^status complete)
+-->
+   (<ol> ^<cmd-name> <cmd> -)
+}
+
+# add the top state to sub-states so they can reach input and output links.
+sp {elaborate*top-state*top
+   (state <s> ^superstate nil)
+-->
+   (<s> ^top-state <s>)}
+
+sp {elaborate*top-state*sub
+   (state <s> ^superstate.top-state <ts>)
+-->
+   (<s> ^top-state <ts>)}
+
+# Detect a visible interactive event and read its name & coordinates
+sp {elaborate*monitor*visible-event
+    (state <s> ^io.input-link <il>)
+    (<il> ^step-id <step>
+          ^interactive-events-present true
+          ^event <ev>)
+    (<ev> ^name <name> ^x <ex> ^y <ey>)
+-->
+    (write (crlf) |>>> [SOAR AGENT] Visible Interactive Event: "| <name> |" at [| <ex> |, | <ey> |] <<<| (crlf))
+}
+
+# Detect a visible interactive event and read its name & coordinates
+sp {elaborate*monitor*visible-event
+    (state <s> ^io.input-link <il>)
+    (<il> ^step-id <step>
+          ^interactive-events-present true
+          ^event <ev>)
+    (<ev> ^name <name> ^x <ex> ^y <ey>)
+-->
+    (write (crlf) |>>> [SOAR AGENT] Visible Interactive Event: "| <name> |" at [| <ex> |, | <ey> |] <<<| (crlf))
+}
+
+######################################################################################
+# update-map
+### Each time I move, update the cells I can see in working memory so I can track where
+### I have been
+######################################################################################
+
+# does the map need to be updated?
+sp {elaborate*state*needs-map-update
+    (state <s> ^io.input-link <il>)
+    (<il> ^<cell-attr> <cell>)
+    (<cell> ^x <x>
+            ^y <y>
+            ^content passable)
+   -(<il> ^my-location <cell>)
+   -{(<s> ^visited <v>)
+     (<v> ^x <x> ^y <y>)}
+   -{(<s> ^frontier <f>)
+     (<f> ^x <x> ^y <y>)}
+-->
+    (<s> ^needs-map-update true)
+}
+
+# if the map needs updating, propose the update map operator
+sp {top-state*propose*update-map
+    (state <s> ^needs-map-update true)
+-->
+    (<s> ^operator <o> + > =)
+    (<o> ^name update-map)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE UPDATE MAP <<<| (crlf))
+}
+
+sp {top-state*apply*update-map
+    (state <s> ^operator.name update-map
+               ^io.input-link <il>)
+    (<il> ^<cell-attr> <cell>)
+    (<cell> ^x <x>
+            ^y <y>
+            ^content passable)
+   -(<il> ^my-location <cell>)
+   -{(<s> ^visited <v>)
+     (<v> ^x <x> ^y <y>)}
+   -{(<s> ^frontier <f>)
+     (<f> ^x <x> ^y <y>)}
+-->
+    (<s> ^frontier <new-f>)
+    (<new-f> ^x <x> ^y <y>)
+    (write (crlf) |>>> [SOAR AGENT] APPLY UPDATE-MAP <<<| (crlf))
+}
+
+######################################################################################
+# update-visited
+### Mark the tile I am currently in as visited
+######################################################################################
+sp {top-state*propose*mark-visited
+    (state <s> ^io.input-link <li>)
+    (<li> ^my-location <loc>)
+    (<loc> ^x <x> ^y <y>)
+    -{(<s> ^visited <v>)
+     (<v> ^x <x> ^y <y>)}
+-->
+    (<s> ^operator <o> + > =)
+    (<o> ^name mark-visited)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE MARK-VISITED <<<| (crlf))
+}
+
+sp {top-state*apply*mark-visited
+    (state <s> ^operator.name mark-visited
+                ^io.input-link <li>)
+    (<li> ^my-location <loc>)
+    (<loc> ^x <x> ^y <y>)
+-->
+    (<s> ^visited <v>)
+    (<v> ^x <x> ^y <y>)
+    (write (crlf) |>>> [SOAR AGENT] APPLY MARK-VISITED <<<| (crlf))
+}
+
+######################################################################################
+# clean the frontier
+### If the tile I am currently in is visited, remove it from the frontier
+######################################################################################
+sp {top-state*apply*mark-visited*clean-frontier
+    (state <s>  ^operator.name mark-visited
+                ^io.input-link.my-location <loc>
+                ^frontier <f>)
+    (<loc> ^x <x> ^y <y>)
+    (<f> ^x <x> ^y <y>)
+-->
+    (<s> ^frontier <f> -)
+    (write (crlf) |>>> [SOAR AGENT] Removed [| <x> |, | <y> |] from frontier <<<| (crlf))
+}
+
+######################################################################################
+# move to a point in the frontier
+### If:
+###     The tile I am in has been marked visisted
+###     I am not currently moving
+###     I do not see the goal
+### Then:
+###     Choose a random cell on the frontier
+###     Move to it.
+######################################################################################
+sp {top-state*propose*move-to-frontier
+    (state <s>  ^io.input-link.my-location <loc>
+                ^io.input-link.is-moving false
+                ^io.input-link.interactive-events-present false
+                ^frontier <f>
+                ^visited <v>)
+    (<loc> ^x <lx> ^y <ly>)
+    (<v> ^x <lx> ^y <ly>)
+    (<f> ^x <x> ^y <y>)
+-->
+    (<s> ^operator <o> + =)
+    (<o> ^name move-to-frontier ^x <x> ^y <y>)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE MOVE TO: [| <x> |, | <y> |] from frontier <<<| (crlf))
+}
+
+sp {top-state*apply*move-to-frontier
+    (state <s>  ^operator <o>
+                ^io.output-link <ol>)
+    (<o> ^name move-to-frontier ^x <x> ^y <y>)
+-->
+    (<ol> ^move-to <m>)
+    (<m> ^x <x> ^y <y>)
+    (write (crlf) |>>> [SOAR AGENT] APPLY MOVE TO: [| <x> |, | <y> |] from frontier <<<| (crlf))
+}
+
+######################################################################################
+# move to the goal
+### If:
+###     The tile I am in has been marked visited.
+###     I am not currently moving
+###     I can see the goal.
+### Then:
+###     Move towards the goal
+######################################################################################
+sp {top-state*propose*move-to-goal
+    (state <s>  ^io.input-link.my-location <loc>
+                ^io.input-link.is-moving false
+                ^io.input-link.interactive-events-present true
+                ^visited <v>
+                ^io.input-link.event <ev>)
+    (<loc> ^x <lx> ^y <ly>)
+    (<v> ^x <lx> ^y <ly>)
+    (<ev> ^x <ex> ^y <ey>)
+-->
+    (<s> ^operator <o> + >)
+    (<o> ^name move-to-goal ^x <ex> ^y <ey>)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE MOVE TO: [| <ex> |, | <ey> |] from Goal <<<| (crlf))
+}
+
+sp {top-state*apply*move-to-goal
+    (state <s> ^operator <o>
+                ^io.output-link <ol>)
+    (<o>    ^name move-to-goal
+            ^x <x>
+            ^y <y>)
+-->
+    (<ol> ^move-to <m>)
+    (<m> ^x <x> ^y <y>)
+    (write (crlf) |>>> [SOAR AGENT] APPLY MOVE TO: [| <x> |, | <y> |] from Goal <<<| (crlf))
+}

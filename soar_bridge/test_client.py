@@ -22,7 +22,7 @@ async def test_pipe():
             "timestamp": int(time.time() * 1000),
             "payload": {
                 "client": "TestClient",
-                "version": "1.3.0",
+                "version": "1.4.0",
                 "radius": 2
             }
         }
@@ -35,30 +35,47 @@ async def test_pipe():
         assert data["payload"]["soar_initialized"] is True, "Soar was not initialized"
         assert data["payload"]["grid_cells"] == 25, f"Expected 25 grid cells for radius 2, got {data['payload']['grid_cells']}"
 
-        # 2. Test 5x5 Grid Update (Radius 2)
+        # 2. Test 5x5 Grid Update with Visible Interactive Event and Open Text Window
         grid_step_1 = {}
         for dy in range(-2, 3):
             for dx in range(-2, 3):
                 grid_step_1[f"{dx},{dy}"] = "passable"
         grid_step_1["0,-1"] = "impassable"
         grid_step_1["1,0"] = "impassable"
-        grid_step_1["-2,-2"] = "impassable"
-        grid_step_1["2,2"] = "impassable"
 
         payload_step_1 = {
             "type": "grid_update",
             "timestamp": int(time.time() * 1000),
             "payload": {
                 "radius": 2,
-                "center": { "x": 12, "y": 8 },
-                "grid": grid_step_1
+                "center": { "x": 3, "y": 2 },
+                "grid": grid_step_1,
+                "events": [
+                    {
+                        "id": 1,
+                        "name": "GOAL A",
+                        "note": "TREASURE",
+                        "x": 2,
+                        "y": 2,
+                        "dx": -1,
+                        "dy": 0
+                    }
+                ],
+                "text_window": {
+                    "status": "open",
+                    "speaker": "WATCHER",
+                    "text": "VICTORY"
+                }
             }
         }
-        print("[TestClient] Sending Radius-2 Grid Update (5x5, 25 cells)...")
+        print("[TestClient] Sending Radius-2 Grid Update with Visible Event ('GOAL A') and Text Window ('WATCHER': 'VICTORY')...")
         await ws.send(json.dumps(payload_step_1))
         ack_1 = await ws.recv()
         ack_data = json.loads(ack_1)
-        print(f"[TestClient] Grid ACK received: {ack_data['payload']['status']} (Step #{ack_data['payload']['step_id']})")
+        print(f"[TestClient] Grid ACK received: {ack_data['payload']['status']} (Step #{ack_data['payload']['step_id']}, Events: {ack_data['payload'].get('events_count')}, TextWindow: {ack_data['payload'].get('text_window')})")
+        assert ack_data["payload"].get("events_count") == 1, "Expected 1 event in grid_ack"
+        assert ack_data["payload"]["text_window"]["status"] == "open", "Expected text_window status 'open'"
+        assert ack_data["payload"]["text_window"]["text"] == "VICTORY", "Expected text_window text 'VICTORY'"
 
         # Check for dispatched agent_command
         try:
@@ -69,7 +86,7 @@ async def test_pipe():
         except asyncio.TimeoutError:
             print("[TestClient] No immediate agent command received.")
 
-        print("\n[SUCCESS] Bidirectional pipe (Input Perception -> Soar -> Output Command) verified successfully!")
+        print("\n[SUCCESS] Bidirectional pipe (Grid + Events + Text Window -> Soar -> Output Command) verified successfully!")
 
 if __name__ == "__main__":
     asyncio.run(test_pipe())

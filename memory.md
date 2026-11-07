@@ -217,3 +217,92 @@ This document maintains a persistent history of user requests, system decisions,
   - **Logs & Scratch**: `*.log`, `scratch/`.
 - Updated [`.gitignore`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/.gitignore) reference in [`Readme.md`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/Readme.md).
 
+---
+
+## Conversation 11 (2026-11-05)
+
+### User Requests
+1. Enhance the bridge between Soar and RPG Maker so Soar knows:
+   - Whether there are events it can see (within the 5x5 perception grid) that it can interact with.
+   - What the names (and coordinates/metadata) of those events are, attached directly under `io.input-link` (`^event <e>`).
+   - Whether a text window is displayed (NPC/event talking) and what the speaker and text being displayed are (`^text-window <tw>`).
+   - Support output-link commands (`^interact`, `^advance-text`) so Soar can interact with events and advance/dismiss open text windows.
+
+### Key Decisions & Architecture
+- **Implementation Plan**:
+  - Created [`product-management/event_and_text_window_implementation_plan.md`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/product-management/event_and_text_window_implementation_plan.md).
+- **RPG Maker Plugin Enhancements ([`js/plugins/SoarLink.js`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/js/plugins/SoarLink.js))**:
+  - Added `getVisibleInteractiveEvents(radius)` which scans all tiles in the 5x5 perception window, filters for active, non-erased, interactive events (triggers `0`, `1`, `2` with executable commands `list().length > 1`), and extracts `{ id, name, note, x, y, dx, dy, trigger }`.
+  - Added `getTextWindowState()` and `Window_Message` hooks (`startMessage` and `terminateMessage`) to capture real-time dialogue state `{ status: "open" | "closed", speaker: "...", text: "..." }`.
+  - Upgraded `checkAndSendGridOnMove()` with a state signature check (`_computeStateSignature`) so that any change in player position, visible events (e.g., an event being erased), or text window status/content immediately triggers a `grid_update` over WebSocket.
+  - Added `interact` and `advance-text` / `dismiss-text` output command handlers in `_dispatchCommand()`.
+- **Python SML Bridge Enhancements ([`soar_bridge/sml_manager.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/sml_manager.py) & [`soar_bridge/server.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/server.py))**:
+  - Added `^interactive-events-present <"true" | "false">` on `io.input-link`.
+  - Dynamically builds/updates `^event <ev>` WMEs under `io.input-link` with `^id`, `^name`, `^note`, `^x`, `^y`, `^dx`, `^dy`.
+  - Added persistent `^text-window <tw>` WME under `io.input-link` with `^status <"open" | "closed">`, `^speaker <string>`, and `^text <string>`.
+- **Verification & Documentation**:
+  - Updated [`soar_agents/grid_monitor.soar`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_agents/grid_monitor.soar) and [`soar_bridge/test_client.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/test_client.py), verifying end-to-end WME creation and rule firing.
+  - Updated [`product-management/soar_io_link_specification.md`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/product-management/soar_io_link_specification.md) and [`Readme.md`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/Readme.md).
+
+---
+
+## Conversation 12 (2026-11-05)
+
+### User Requests
+1. Diagnose why the `move-to-unvisited` operator is never proposed in [`soar_agents/agent_level1.soar`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_agents/agent_level1.soar).
+
+### Key Findings
+- **Primary Cause — Off-center grid cells did not have `^x` and `^y` attributes**:
+  - In [`agent_level1.soar`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_agents/agent_level1.soar#L78-L92), `top-state*propose*move-to-unvisited` tests `(<loc> ^<< north south east west >> <d>)` followed by `(<d> ^x <x> ^y <y>)`.
+  - In [`soar_bridge/sml_manager.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/sml_manager.py#L140-L153), `^x` and `^y` WMEs were only created on the center cell `^my-location` (`dx == 0, dy == 0`), while neighbor cells (`cell_dx_dy`) only had `^content`, `^north`, `^south`, `^east`, and `^west`. Because `<d>` lacked `^x` and `^y`, the condition `(<d> ^x <x> ^y <y>)` never matched.
+- **Secondary Issues Identified in `agent_level1.soar`**:
+  1. **Negated Conjunction Bug**: `-(<s> ^visited.x <x> ^visited.y <y>)` is parsed by Soar as two independent path checks (`-(<s> ^visited <v1>) (<v1> ^x <x>)` and `-(<s> ^visited <v2>) (<v2> ^y <y>)`), meaning once any tile with the same X and any other tile with the same Y are visited, `<x>,<y>` is falsely considered visited. It should use a single shared variable: `-{(<s> ^visited <v>) (<v> ^x <x> ^y <y>)}`.
+  2. **Infinite `mark-visited` Proposal**: `top-state*propose*mark-visited` has no negated condition checking if the current location is already visited (`-{(<s> ^visited <v>) (<v> ^x <x> ^y <y>)}`), and proposes with best preference (`+ >`), which perpetually preempts `move-to-unvisited` (`+`).
+
+### Resolution (Option 1 Applied)
+- Updated [`soar_bridge/sml_manager.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/sml_manager.py) so every cell in the 5x5 perception grid is initialized with `^x` and `^y` WMEs and updated dynamically (`cx + dx`, `cy + dy`) on each `update_grid()` call.
+- Grounded `(<loc> ^x <x> ^y <y>)` in `top-state*propose*mark-visited` in [`soar_agents/agent_level1.soar`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_agents/agent_level1.soar#L100-L110).
+- Verified with `SoarSMLManager(agent_file='soar_agents/agent_level1.soar')` that `[SOAR AGENT] Proposed move to univisited!` fires immediately.
+- Updated [`soar_bridge/run_bridge.bat`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/run_bridge.bat) to forward CLI arguments (`%*`) to `server.py`.
+- Updated `resolve_soar_file()` in [`soar_bridge/server.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/server.py#L24-L48) to automatically try appending `.soar` if omitted on the command line (e.g. `agent_level1`), and added a warning log in [`soar_bridge/sml_manager.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/sml_manager.py#L122-L123) when a specified `.soar` file is not found.
+
+---
+
+## Conversation 13 (2026-11-05)
+
+### User Requests
+1. Enable interaction with `SoarJavaDebugger` to debug Soar programs efficiently.
+
+### Key Decisions & Architecture
+- **Automatic Debugger Spawning (`--debugger` / `-d`)**:
+  - Updated [`soar_bridge/sml_manager.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/sml_manager.py#L139-L150) to support `spawn_debugger=True`, calling `self.agent.SpawnDebugger(listener_port, jar_path)` pointing to `C:\Users\genef\Documents\SOAR\bin\SoarJavaDebugger.jar` on the kernel's SML listener port (`12121`), and setting `watch 1` so full traces appear in the debugger.
+  - Added cleanup via `self.agent.KillDebugger()` on server shutdown.
+- **Manual Debugger Stepping Mode (`--manual-step` / `-m`)**:
+  - Added `--manual-step` (`-m`) flag to [`soar_bridge/server.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/server.py#L228-L246) and [`soar_bridge/sml_manager.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/sml_manager.py#L387-L390). When enabled, incoming perception updates from RPG Maker update `io.input-link` WMEs (`Commit()`) without auto-running `RunSelf(1)`, allowing the developer to click `Step`, `Run 1`, or `Run` inside `SoarJavaDebugger` at their own pace.
+  - Added background command polling (`_poll_pending_commands_loop` in [`soar_bridge/server.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/server.py#L182-L202)) so that whenever an operator applies in `SoarJavaDebugger` and writes a command to `io.output-link`, the Python bridge immediately picks it up and dispatches it to RPG Maker.
+- **JNI Dependent Library Fix (`Java_sml_ClientInterface.dll -> Soar.dll`)**:
+  - `os.add_dll_directory(SOAR_BIN)` only applies to the Python process itself and is not inherited by child processes (`javaw` spawned by `SpawnDebugger`), causing `Java_sml_ClientInterface.dll: Can't find dependent libraries` when looking for `Soar.dll`.
+  - Fixed in [`soar_bridge/sml_manager.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/sml_manager.py#L77-L83) and [`soar_bridge/run_bridge.bat`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/run_bridge.bat) by prepending `C:\Users\genef\Documents\SOAR\bin` to `os.environ["PATH"]` and setting `os.environ["SOAR_HOME"] = SOAR_BIN` before initializing SML or spawning the debugger.
+
+---
+
+## Conversation 14 (2026-11-07)
+
+### User Requests
+1. Provide an `^is-moving` parameter on `io.input-link` so Soar knows whether a movement / `move-to` action is still being executed by RPG Maker.
+
+### Key Decisions & Architecture
+- **RPG Maker Plugin ([`js/plugins/SoarLink.js`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/js/plugins/SoarLink.js#L377-L410))**:
+  - Computed `is_moving = Boolean($gamePlayer.isMoving() || $gameTemp.isDestinationValid())` and included it in `getPerceptionGrid()`.
+  - Added `is_moving` to `_computeStateSignature(gridData)` so that the moment the player finishes walking / pathfinding (`is_moving` transitions from `true` to `false`), RPG Maker automatically sends a `grid_update` to the bridge.
+- **Python SML Bridge ([`soar_bridge/sml_manager.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/sml_manager.py#L194-L195) & [`soar_bridge/server.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/server.py#L105-L120))**:
+  - Initialized `(<il> ^is-moving "false")` on `io.input-link` and updated it (`"true"` or `"false"`) on every `update_grid()` call.
+
+
+
+
+
+
+
+
+

@@ -24,28 +24,47 @@ logger = logging.getLogger("SoarBridgeServer")
 def resolve_soar_file(file_path: Optional[str]) -> Optional[str]:
     """
     Resolves a Soar rule file path against working directory, project root,
-    or the soar_agents/ folder.
+    or the soar_agents/ folder. Automatically appends .soar if omitted.
     """
     if not file_path:
         return None
-    p = Path(file_path)
-    if p.is_file():
-        return str(p.resolve())
+
     project_root = Path(__file__).resolve().parent.parent
-    candidate = project_root / file_path
-    if candidate.is_file():
-        return str(candidate.resolve())
-    candidate = project_root / "soar_agents" / file_path
-    if candidate.is_file():
-        return str(candidate.resolve())
-    return str(p.resolve())
+    names_to_try = [file_path]
+    if not file_path.lower().endswith(".soar"):
+        names_to_try.append(f"{file_path}.soar")
+
+    for name in names_to_try:
+        p = Path(name)
+        if p.is_file():
+            return str(p.resolve())
+        candidate = project_root / name
+        if candidate.is_file():
+            return str(candidate.resolve())
+        candidate = project_root / "soar_agents" / name
+        if candidate.is_file():
+            return str(candidate.resolve())
+
+    return str(Path(file_path).resolve())
 
 class SoarBridgeServer:
-    def __init__(self, host: str = BRIDGE_HOST, port: int = BRIDGE_PORT, agent_file: Optional[str] = None):
+    def __init__(
+        self,
+        host: str = BRIDGE_HOST,
+        port: int = BRIDGE_PORT,
+        agent_file: Optional[str] = None,
+        spawn_debugger: bool = False,
+        manual_step: bool = False
+    ):
         self.host = host
         self.port = port
         resolved_file = resolve_soar_file(agent_file) if agent_file else DEFAULT_SOAR_AGENT_FILE
-        self.sml_manager = SoarSMLManager(agent_name=DEFAULT_AGENT_NAME, agent_file=resolved_file)
+        self.sml_manager = SoarSMLManager(
+            agent_name=DEFAULT_AGENT_NAME,
+            agent_file=resolved_file,
+            spawn_debugger=spawn_debugger,
+            manual_step=manual_step
+        )
         self.clients = set()
 
     def _create_envelope(self, msg_type: str, payload: dict) -> str:
@@ -81,18 +100,35 @@ class SoarBridgeServer:
         elif msg_type == "grid_update":
             grid_data = payload.get("grid", {})
             center_info = payload.get("center", {})
+            events_data = payload.get("events", [])
+            text_window_data = payload.get("text_window", None)
+            is_moving_data = payload.get("is_moving", False)
             try:
-                updated_cells = self.sml_manager.update_grid(grid_data, center_dict=center_info)
+                updated_cells = self.sml_manager.update_grid(
+                    grid_data,
+                    center_dict=center_info,
+                    events_list=events_data,
+                    text_window_dict=text_window_data,
+                    is_moving=is_moving_data
+                )
                 commands = self.sml_manager.get_pending_commands()
                 response = self._create_envelope("grid_ack", {
                     "status": "updated",
                     "step_id": self.sml_manager.step_counter,
                     "center": center_info,
+                    "is_moving": self.sml_manager.current_is_moving,
                     "cells": updated_cells,
+                    "events_count": len(self.sml_manager.current_events),
+                    "text_window": self.sml_manager.current_text_window,
                     "commands": commands
                 })
                 await websocket.send(response)
-                logger.info(f"Grid update processed for center {center_info} (Step #{self.sml_manager.step_counter}, {len(updated_cells)} cells)")
+                logger.info(
+                    f"Grid update processed for center {center_info} "
+                    f"(Step #{self.sml_manager.step_counter}, is_moving={self.sml_manager.current_is_moving}, "
+                    f"{len(updated_cells)} cells, {len(self.sml_manager.current_events)} events, "
+                    f"text_window={self.sml_manager.current_text_window['status']})"
+                )
 
                 # Dispatch any Soar output-link commands to the client
                 for cmd in commands:
@@ -146,6 +182,28 @@ class SoarBridgeServer:
             self.clients.discard(websocket)
             logger.info(f"Client cleanup finished for {client_address} (Remaining: {len(self.clients)})")
 
+    async def _poll_pending_commands_loop(self):
+        """
+        Periodically checks if Soar generated output-link commands (e.g., when the user
+        steps the agent manually inside SoarJavaDebugger) and dispatches them to RPG Maker.
+        """
+        while True:
+            await asyncio.sleep(0.15)
+            if not self.clients or not self.sml_manager._is_initialized:
+                continue
+            try:
+                commands = self.sml_manager.get_pending_commands()
+                for cmd in commands:
+                    logger.info(f"Dispatching Soar output command (from debugger/step) to clients: {cmd}")
+                    cmd_envelope = self._create_envelope("agent_command", cmd)
+                    for client in list(self.clients):
+                        try:
+                            await client.send(cmd_envelope)
+                        except Exception as e:
+                            logger.warning(f"Failed to send command to client: {e}")
+            except Exception as e:
+                logger.debug(f"Error polling pending commands: {e}")
+
     async def start(self):
         logger.info("Initializing Soar Cognitive Architecture...")
         self.sml_manager.initialize()
@@ -154,7 +212,11 @@ class SoarBridgeServer:
         async with websockets.serve(self.client_handler, self.host, self.port):
             logger.info(f"=== Soar Bridge Pipe Listening on ws://{self.host}:{self.port} ===")
             logger.info("Ready to receive perception grid updates (radius 2 / 5x5) from RPG Maker.")
-            await asyncio.Future()
+            poll_task = asyncio.create_task(self._poll_pending_commands_loop())
+            try:
+                await asyncio.Future()
+            finally:
+                poll_task.cancel()
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Soar-RPG Maker WebSocket Bridge Server")
@@ -169,6 +231,16 @@ def parse_args():
         dest="agent_file",
         default=None,
         help="Path or filename of the Soar production file (.soar) to load on startup"
+    )
+    parser.add_argument(
+        "--debugger", "-d",
+        action="store_true",
+        help="Automatically spawn SoarJavaDebugger connected to the running Soar kernel"
+    )
+    parser.add_argument(
+        "--manual-step", "-m",
+        action="store_true",
+        help="Do not auto-step Soar on grid updates; let SoarJavaDebugger step/run the agent manually"
     )
     parser.add_argument(
         "--host",
@@ -186,7 +258,13 @@ def parse_args():
 def main():
     args = parse_args()
     chosen_file = args.agent_file or args.positional_file or DEFAULT_SOAR_AGENT_FILE
-    server = SoarBridgeServer(host=args.host, port=args.port, agent_file=chosen_file)
+    server = SoarBridgeServer(
+        host=args.host,
+        port=args.port,
+        agent_file=chosen_file,
+        spawn_debugger=args.debugger,
+        manual_step=args.manual_step
+    )
     try:
         asyncio.run(server.start())
     except (KeyboardInterrupt, asyncio.CancelledError):
