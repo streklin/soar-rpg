@@ -1,0 +1,372 @@
+######################################################################################
+######################################################################################
+######################################################################################
+# SoarNarrate Agent: Soar Agent for interacting with RPG Maker MZ Maps and then 
+# constructing a narrative from their experiences.
+######################################################################################
+######################################################################################
+######################################################################################
+
+######################################################################################
+######################################################################################
+# top problem space: Elaborations, Problem-Spce Selection, Universal Behaviours
+######################################################################################
+######################################################################################
+
+
+######################################################################################
+# clean-up completed commands from the output link.
+######################################################################################
+sp {top-state*apply*clean-completed-commands
+   (state <s> ^operator <o>
+              ^io.output-link <ol>)
+   (<ol> ^<cmd-name> <cmd>)
+   (<cmd> ^status complete)
+-->
+   (<ol> ^<cmd-name> <cmd> -)
+}
+
+######################################################################################
+# ensuare the top-state is available to all sub-states.
+######################################################################################
+sp {elaborate*top-state*top
+   (state <s> ^superstate nil)
+-->
+   (<s> ^top-state <s>)}
+
+sp {elaborate*top-state*sub
+   (state <s> ^superstate.top-state <ts>)
+-->
+   (<s> ^top-state <ts>)}
+
+######################################################################################
+# Track any visible, interactive events the agent can see.
+######################################################################################
+sp {elaborate*monitor*visible-event
+    (state <s> ^io.input-link <il>)
+    (<il> ^step-id <step>
+          ^interactive-events-present true
+          ^event <ev>)
+    (<ev> ^name <name> ^x <ex> ^y <ey>)
+-->
+    (write (crlf) |>>> [SOAR AGENT] Visible Interactive Event: "| <name> |" at [| <ex> |, | <ey> |] <<<| (crlf))
+}
+
+######################################################################################
+# Wait for the current task to complete.
+######################################################################################
+sp {top-state*propose*wait
+   (state <s> ^attribute state
+              ^choices none
+             -^operator.name wait)
+-->
+   (<s> ^operator <o> +)
+   (<o> ^name wait)
+}
+sp {top-state*apply*wait*random
+   (state <s> ^operator <o>)
+   (<o> ^name wait)
+-->
+   (<o> ^random elaboration)
+}
+
+######################################################################################
+# update-map
+### Each time I move, update the cells I can see in working memory so I can track where
+### I have been
+######################################################################################
+
+# does the map need to be updated?
+sp {elaborate*state*needs-map-update
+    (state <s> ^io.input-link <il>)
+    (<il> ^<cell-attr> <cell>)
+    (<cell> ^x <x>
+            ^y <y>
+            ^content passable)
+   -(<il> ^my-location <cell>)
+   -{(<s> ^visited <v>)
+     (<v> ^x <x> ^y <y>)}
+   -{(<s> ^frontier <f>)
+     (<f> ^x <x> ^y <y>)}
+-->
+    (<s> ^needs-map-update true)
+}
+
+sp {top-state*propose*update-map
+    (state <s> ^needs-map-update true)
+-->
+    (<s> ^operator <o> + > =)
+    (<o> ^name update-map)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE UPDATE MAP <<<| (crlf))
+}
+
+sp {top-state*apply*update-map
+    (state <s> ^operator.name update-map
+               ^io.input-link <il>)
+    (<il> ^<cell-attr> <cell>)
+    (<cell> ^x <x>
+            ^y <y>
+            ^content passable)
+   -(<il> ^my-location <cell>)
+   -{(<s> ^visited <v>)
+     (<v> ^x <x> ^y <y>)}
+   -{(<s> ^frontier <f>)
+     (<f> ^x <x> ^y <y>)}
+-->
+    (<s> ^frontier <new-f>)
+    (<new-f> ^x <x> ^y <y>)
+    (write (crlf) |>>> [SOAR AGENT] APPLY UPDATE-MAP <<<| (crlf))
+}
+
+######################################################################################
+# update-visited
+### Mark the tile I am currently in as visited
+######################################################################################
+sp {top-state*propose*mark-visited
+    (state <s> ^io.input-link <li>)
+    (<li> ^my-location <loc>)
+    (<loc> ^x <x> ^y <y>)
+    -{(<s> ^visited <v>)
+     (<v> ^x <x> ^y <y>)}
+-->
+    (<s> ^operator <o> + > =)
+    (<o> ^name mark-visited)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE MARK-VISITED <<<| (crlf))
+}
+
+sp {top-state*apply*mark-visited
+    (state <s> ^operator.name mark-visited
+                ^io.input-link <li>)
+    (<li> ^my-location <loc>)
+    (<loc> ^x <x> ^y <y>)
+-->
+    (<s> ^visited <v>)
+    (<v> ^x <x> ^y <y>)
+    (write (crlf) |>>> [SOAR AGENT] APPLY MARK-VISITED <<<| (crlf))
+}
+
+######################################################################################
+# clean the frontier
+### If the tile I am currently in is visited, remove it from the frontier
+######################################################################################
+sp {top-state*apply*mark-visited*clean-frontier
+    (state <s>  ^operator.name mark-visited
+                ^io.input-link.my-location <loc>
+                ^frontier <f>)
+    (<loc> ^x <x> ^y <y>)
+    (<f> ^x <x> ^y <y>)
+-->
+    (<s> ^frontier <f> -)
+    (write (crlf) |>>> [SOAR AGENT] Removed [| <x> |, | <y> |] from frontier <<<| (crlf))
+}
+
+######################################################################################
+######################################################################################
+# Explore Problem Space: Search the Frontier for interesting features
+######################################################################################
+######################################################################################
+
+######################################################################################
+# activate the "explore" problem space
+### If
+###     I do not see an event
+### Then
+###     Propose entrance into the explore problem space
+######################################################################################
+sp {top-state*propose*explore
+    (state <s>  ^io.input-link.interactive-events-present false)
+-->
+    (<s> ^operator <o> +)
+    (<o> ^name explore)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE EXPLORATION <<<| (crlf))
+}
+
+######################################################################################
+# elaborate the ts state to show we are in the explore problem space
+### If
+###     I am in the explore problem space
+### Then
+###     elaborate the top-space to show which context I am in.
+######################################################################################
+sp {explore*elaborate*context
+    (state <s>      ^superstate.operator.name explore
+                    ^top-state <ts>)
+-->
+    (<ts> ^context explore)
+    (write (crlf) |>>> [SOAR AGENT] Entering Explore Context <<<| (crlf))
+}
+
+
+######################################################################################
+# move to a point in the frontier
+### If:
+###     I am in the explore problem space
+###     I am standing on a visited tile
+###     I am not currently moving
+### Then:
+###     Choose a random cell on the frontier
+###     Move to it.
+######################################################################################
+sp {explore*propose*move-to-frontier
+    (state <s>  ^superstate.operator <so>
+                ^top-state <ts>)
+    (<ts>   ^io.input-link <il>
+            ^visited <v>
+            ^frontier <f>)
+    (<so> ^name explore)
+    (<il>   ^is-moving false
+            ^my-location <loc>)
+    (<loc>  ^x <lx> ^y <ly>)
+    (<v>    ^x <lx> ^y <ly>)
+    (<f>    ^x <x> ^y <y>)
+-->
+    (<s>    ^operator <o> + =)
+    (<o>    ^name move-to-frontier
+            ^x <x>
+            ^y <y>)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE MOVE TO FRONTIER <<<| (crlf))
+}
+
+
+sp {explore*apply*move-to-frontier
+    (state <s>  ^operator <o>
+                ^top-state.io.output-link <ol>)
+    (<o> ^name move-to-frontier ^x <x> ^y <y>)
+-->
+    (<ol> ^move-to <m>)
+    (<m> ^x <x> ^y <y>)
+    (write (crlf) |>>> [SOAR AGENT] APPLY MOVE TO: [| <x> |, | <y> |] from frontier <<<| (crlf))
+}
+
+######################################################################################
+######################################################################################
+# Open Chest Problem Space: If a Chest is seen, we should try to open it.
+######################################################################################
+######################################################################################
+sp {top-state*propose*open-chest
+    (state <s>  ^io.input-link.interactive-events-present true)
+-->
+    (<s> ^operator <o> +)
+    (<o> ^name open-chest)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE OPEN CHEST <<<| (crlf))
+}
+
+######################################################################################
+# tag the top-state to show we are in the chest context
+### If
+###     we are in the open-chest problem-space
+### Then
+###     elaborate the top-state to add the open-chest context
+######################################################################################
+sp {open-chest*elaborate*context
+    (state <s>      ^superstate.operator.name open-chest
+                    ^top-state <ts>)
+-->
+    (<ts> ^context open-chest)
+    (write (crlf) |>>> [SOAR AGENT] Tagging open-chest context <<<|  (crlf))
+}
+
+######################################################################################
+# move to the chest (it will automatically open)
+### If:
+###     I am in the chest problem space
+### Then:
+###     Get the location of the chest
+###     Move towards the chest
+######################################################################################
+sp {open-chest*propose*move-to-chest
+    (state <s>      ^superstate.operator <so>
+                    ^top-state <ts>)
+    (<ts>   ^io.input-link <il>)
+    (<il>   ^is-moving false
+            ^event <ev>)
+    (<ev>   ^x <x> ^y <y>)
+-->
+    (<s>    ^operator <o> + >)
+    (<o>    ^name move-to-chest
+            ^x <x>
+            ^y <y>)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE MOVE TO CHEST <<<| (crlf))
+}
+
+sp {open-chest*apply*move-to-chest
+    (state <s>      ^operator <o>
+                    ^top-state.io.output-link <ol>)
+    (<o>    ^name move-to-chest ^x <x> ^y <y>)
+-->
+    (<ol> ^move-to <m>)
+    (<m> ^x <x> ^y <y>)
+    (write (crlf) |>>> [SOAR AGENT] APPLY MOVE TO: [| <x> |, | <y> |] from frontier <<<| (crlf)) 
+}
+
+
+######################################################################################
+######################################################################################
+# Explain Behaviours Problem Space
+######################################################################################
+######################################################################################
+
+sp {top-state*propose*explain-behaviour
+    (state <s> ^io.input-link.command explain)
+-->
+    (<s> ^operator <o> + >)
+    (<o> ^name explain-behaviour)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE explain-behaviour Problem Space <<< | (crlf))
+}
+
+######################################################################################
+# Recall the exploration chunks
+### If
+###     I haven't recalled any exploration memories
+###     I am not currently awaiting results from episodic memory
+### Then
+###     recall a chunk of episodic memory related to exploration.
+######################################################################################
+sp {explain-behaviour*propose*recall-exploration
+    (state <s>      ^superstate.operator.name explain-behaviour
+                    ^epmem.command <cmd>)
+    -(<s> ^explore-memory)
+    -(<cmd> ^query)
+-->
+    (<s> ^operator <o> + =)
+    (<o> ^name recall-exploration)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE recall-exploration <<<| (crlf))
+}
+
+sp {explain-behaviour*apply*recall-exploration
+    (state <s>      ^operator.name recall-exploration
+                    ^epmem.command <cmd>)
+-->
+    (<cmd> ^query <q>)
+    (<q>   ^context explore)
+    (write (crlf) |>>> [SOAR AGENT] Querying episodic memory for exploration memories <<<| (crlf))
+}
+
+######################################################################################
+# Recall open-chest chunks
+### If
+###     I haven't recalled any open-chest chunks
+###     I am not currently awaiting results from episodic memory
+### Then
+###     recall a chunk of open-chest memory
+######################################################################################
+sp {explain-behaviour*propose*recall-open-chest
+    (state <s>      ^superstate.operator.name explain-behaviour
+                    ^epmem.command <cmd>)
+    -(<s> ^open-chest-memory)
+    -(<cmd> ^query)
+-->
+    (<s> ^operator <o> + =)
+    (<o> ^name recall-open-chest)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE recall-open-chest <<<| (crlf))        
+}
+
+sp {explain-behaviour*apply*recall-open-chest
+    (state <s>      ^operator.name recall-open-chest
+                    ^epmem.command <cmd>)
+-->
+    (<cmd> ^query <q>)
+    (<q> ^context open-chest)
+    (write (crlf) |>>> [SOAR AGENT] Querying episodic memory for open-chest memories <<<| (crlf))
+}
+

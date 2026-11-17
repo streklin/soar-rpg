@@ -113,7 +113,17 @@ if (window._SoarLinkLoaded) {
                 });
 
                 this.on("grid_ack", (payload) => {
-                    console.info(`%c[SoarLink] Grid acknowledged by Soar SML (Step #${payload.step_id || '?'}, Center: [${payload.center.x}, ${payload.center.y}])`, "color: #8BC34A;");
+                    const ts = new Date().toISOString();
+                    const impTag = payload.important ? "[IMPORTANT] " : "";
+                    console.info(`%c[${ts}] [SoarLink] ${impTag}[INPUT ACK] Step #${payload.step_id || '?'}, Center: [${payload.center.x}, ${payload.center.y}], Events: ${payload.events_count || 0}`, payload.important ? "color: #FF5722; font-weight: bold;" : "color: #8BC34A;");
+                    if (payload.event_transitions) {
+                        for (const ev of (payload.event_transitions.first_time_seen || [])) {
+                            console.info(`%c[${ts}] [SoarLink] [IMPORTANT] [INPUT] Event seen for the FIRST TIME: '${ev.name}' at [${ev.x}, ${ev.y}]`, "color: #FF5722; font-weight: bold;");
+                        }
+                        for (const ev of (payload.event_transitions.lost_sight || [])) {
+                            console.info(`%c[${ts}] [SoarLink] [IMPORTANT] [INPUT] Lost sight of event: '${ev.name}' last at [${ev.x}, ${ev.y}]`, "color: #FF9800; font-weight: bold;");
+                        }
+                    }
                 });
 
                 this.on("agent_command", (payload) => {
@@ -489,7 +499,8 @@ if (window._SoarLinkLoaded) {
                     return;
                 }
 
-                console.info(`%c[SoarLink] >>> Executing Soar Agent Command: ${JSON.stringify(payload)}`, "color: #9C27B0; font-weight: bold; font-size: 13px;");
+                const ts = new Date().toISOString();
+                console.info(`%c[${ts}] [SoarLink] [OUTPUT] >>> Executing Soar Agent Command: ${JSON.stringify(payload)}`, "color: #9C27B0; font-weight: bold; font-size: 13px;");
 
                 const cmd = String(payload.command).toLowerCase();
 

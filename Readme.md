@@ -160,8 +160,10 @@ The bridge terminal displays incoming perception acknowledgments, visible events
 ## 5. Current Phase & Future Roadmap
 
 - [x] **Phase 1: Pipe Setup**: Dedicated bi-directional WebSocket bridge between RPG Maker and Soar SML.
-- [x] **Phase 2: Perception Grid (Radius 2 / 5x5 Grid)**: Eaters-style interconnected grid graph under `input-link.my-location` with passable/impassable tile data.
+- [x] **Phase 2: Perception Grid (Radius 2 / 5x5 Grid)**: Eaters-style interconnected grid graph under `input-link.my-location` with passable/impassable tile data and global `(x, y)` coordinates on all 25 cells.
 - [x] **Phase 2.5: Elaboration Terminal Monitor**: Soar elaboration rules acknowledging perception data, events, and dialogue with wait operators preventing impasses.
 - [x] **Phase 3: Output Link & Action Parser**: Soar command output parsing (`move`, `move-to`, `locate`, `interact`, `advance-text`), WebSocket dispatch, and RPG Maker execution.
-- [x] **Phase 3.5: Interactive Event & Text Window Perception**: Full input-link awareness of visible interactive events (`^event`) and NPC dialogue (`^text-window`).
-- [ ] **Phase 4: Cognitive Agent Behavior**: Authoring higher-level Soar production rules (`.soar`) for autonomous navigation, event interaction, and decision-making.
+- [x] **Phase 3.5: Interactive Event, Text Window & Movement Perception**: Full input-link awareness of visible interactive events (`^event`), NPC dialogue (`^text-window`), and movement state (`^is-moving`).
+- [x] **Phase 3.8: Timestamped Input/Output & [IMPORTANT] Event Transition Logging**: Logs all input perceptions and output actions with millisecond timestamps to console and `logs/bridge_actions.log`, tagging entries with `[IMPORTANT]` when an event is seen for the first time or when the agent loses sight of a previously visible event.
+- [x] **Phase 3.9: Episodic Memory (EpMem) Activation**: Automatically enables and initializes Soar's in-memory Episodic Memory (`epmem --enable`, `epmem --set database memory`, `epmem --init`) on agent creation.
+- [ ] **Phase 4: Cognitive Agent Behavior**: Authoring higher-level Soar production rules (`.soar`) for autonomous navigation, event interaction, and narrative construction.

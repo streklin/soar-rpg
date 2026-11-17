@@ -196,8 +196,8 @@ sp {top-state*propose*move-to-goal
     (state <s>  ^io.input-link.my-location <loc>
                 ^io.input-link.is-moving false
                 ^io.input-link.interactive-events-present true
-                ^visited <v>
-                ^io.input-link.event <ev>)
+                ^io.input-link.event <ev>
+                ^visited <v>)
     (<loc> ^x <lx> ^y <ly>)
     (<v> ^x <lx> ^y <ly>)
     (<ev> ^x <ex> ^y <ey>)

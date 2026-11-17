@@ -14,3 +14,6 @@ BRIDGE_PORT = int(os.environ.get("SOAR_BRIDGE_PORT", "9009"))
 # Default Soar Agent & Rules Configuration
 DEFAULT_AGENT_NAME = "SoarRPGAgent"
 DEFAULT_SOAR_AGENT_FILE = str(PROJECT_ROOT / "soar_agents" / "grid_monitor.soar")
+
+# Bridge Action & Perception Log File
+DEFAULT_BRIDGE_LOG_FILE = str(PROJECT_ROOT / "logs" / "bridge_actions.log")

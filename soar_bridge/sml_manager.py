@@ -57,6 +57,13 @@ class SoarSMLManager:
         self.events_present_wme = None
         self.event_wme_ids = []
         self.current_events = []
+        self.seen_events_ever = {}        # Maps event_key -> event_dict (events seen at least once)
+        self.previously_visible_events = {}  # Maps event_key -> event_dict (events visible on previous step)
+        self.last_event_transitions = {
+            "first_time_seen": [],
+            "lost_sight": [],
+            "newly_visible_again": []
+        }
 
         # Text Window WME tracking
         self.text_window_id = None
@@ -130,6 +137,14 @@ class SoarSMLManager:
                 self.agent.ExecuteCommandLine("watch 1")
             else:
                 self.agent.ExecuteCommandLine("watch 0")
+
+            # Activate and initialize Episodic Memory (EpMem) in-memory database
+            epmem_enable_res = self.agent.ExecuteCommandLine("epmem --enable").strip()
+            epmem_db_res = self.agent.ExecuteCommandLine("epmem --set database memory").strip()
+            epmem_init_res = self.agent.ExecuteCommandLine("epmem --init").strip()
+            logger.info(
+                f"Episodic Memory configured: [{epmem_enable_res} | {epmem_db_res} | {epmem_init_res}]"
+            )
 
             # Initialize the radius-2 (5x5, 25 cells) Eaters-style perception grid, event links, and text-window
             self._init_grid_wmes()
@@ -273,6 +288,7 @@ class SoarSMLManager:
             self.agent.Update(self.events_present_wme, has_events)
 
         sanitized_events = []
+        current_visible_map = {}
         if events_list:
             for ev in events_list:
                 ev_id_val = int(ev.get("id", 0))
@@ -294,7 +310,7 @@ class SoarSMLManager:
                 self.agent.CreateIntWME(ev_wme_id, "dy", ev_dy)
 
                 self.event_wme_ids.append(ev_wme_id)
-                sanitized_events.append({
+                ev_record = {
                     "id": ev_id_val,
                     "name": ev_name,
                     "note": ev_note,
@@ -302,8 +318,33 @@ class SoarSMLManager:
                     "y": ev_y,
                     "dx": ev_dx,
                     "dy": ev_dy
-                })
+                }
+                sanitized_events.append(ev_record)
+                ev_key = f"{ev_id_val}:{ev_name}"
+                current_visible_map[ev_key] = ev_record
 
+        # Compute event visibility transitions (first-time seen vs. lost sight)
+        first_time_seen = []
+        newly_visible_again = []
+        lost_sight = []
+
+        for ev_key, ev_record in current_visible_map.items():
+            if ev_key not in self.seen_events_ever:
+                self.seen_events_ever[ev_key] = ev_record
+                first_time_seen.append(ev_record)
+            elif ev_key not in self.previously_visible_events:
+                newly_visible_again.append(ev_record)
+
+        for prev_key, prev_record in self.previously_visible_events.items():
+            if prev_key not in current_visible_map:
+                lost_sight.append(prev_record)
+
+        self.previously_visible_events = current_visible_map
+        self.last_event_transitions = {
+            "first_time_seen": first_time_seen,
+            "lost_sight": lost_sight,
+            "newly_visible_again": newly_visible_again
+        }
         self.current_events = sanitized_events
 
     def _update_text_window_wmes(self, text_window_dict: Optional[Dict[str, Any]]) -> None:
@@ -396,6 +437,12 @@ class SoarSMLManager:
         # Update visible interactive events on input-link
         if events_list is not None:
             self._update_events_wmes(events_list)
+        else:
+            self.last_event_transitions = {
+                "first_time_seen": [],
+                "lost_sight": [],
+                "newly_visible_again": []
+            }
 
         # Update text window state on input-link
         if text_window_dict is not None:
@@ -404,11 +451,15 @@ class SoarSMLManager:
         # Commit WME changes
         self.agent.Commit()
 
-        # Step Soar automatically unless manual_step mode is enabled (for interactive debugger stepping)
+        # Step Soar automatically unless manual_step mode is enabled (for interactive debugger stepping).
+        # Run up to 10 decision cycles so internal bookkeeping operators (e.g., update-map, mark-visited,
+        # subgoaling into problem spaces) can complete, stopping immediately once an output-link command is generated.
         if not self.manual_step:
-            self.agent.RunSelf(1)
-            if self.agent.GetNumberCommands() == 0:
+            max_cycles = 10
+            for _ in range(max_cycles):
                 self.agent.RunSelf(1)
+                if self.agent.GetNumberCommands() > 0:
+                    break
 
         return updated_state
 
@@ -439,7 +490,7 @@ class SoarSMLManager:
                 cmd_dict[attr] = val
 
             commands.append(cmd_dict)
-            logger.info(f"Retrieved Soar output command: {cmd_dict}")
+            logger.info(f"[OUTPUT] Retrieved Soar output-link command: {cmd_dict}")
             cmd.AddStatusComplete()
 
         if commands:
@@ -488,5 +539,7 @@ class SoarSMLManager:
                 self.agent = None
                 self.cells.clear()
                 self.event_wme_ids.clear()
+                self.seen_events_ever.clear()
+                self.previously_visible_events.clear()
                 self._is_initialized = False
         logger.info("Soar SML Manager shutdown complete.")

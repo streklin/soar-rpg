@@ -297,6 +297,47 @@ This document maintains a persistent history of user requests, system decisions,
   - Added `is_moving` to `_computeStateSignature(gridData)` so that the moment the player finishes walking / pathfinding (`is_moving` transitions from `true` to `false`), RPG Maker automatically sends a `grid_update` to the bridge.
 - **Python SML Bridge ([`soar_bridge/sml_manager.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/sml_manager.py#L194-L195) & [`soar_bridge/server.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/server.py#L105-L120))**:
   - Initialized `(<il> ^is-moving "false")` on `io.input-link` and updated it (`"true"` or `"false"`) on every `update_grid()` call.
+  - Updated `update_grid()` in [`soar_bridge/sml_manager.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/sml_manager.py#L407-L416) to step up to `10` decision cycles (breaking early as soon as `GetNumberCommands() > 0`) so multi-step mental bookkeeping (`update-map` -> `mark-visited` -> subgoaling into `explore` -> `move-to-frontier`) completes in a single perception update.
+
+---
+
+## Conversation 15 (2026-11-10)
+
+### User Requests
+1. Add logging to the bridge:
+   - Log all Input and Output actions with a timestamp.
+   - Tag a log entry as `[IMPORTANT]` if the agent sees an event for the first time, or loses sight of an event it could see before.
+
+### Key Decisions & Architecture
+- **Event Visibility Transition Tracking ([`soar_bridge/sml_manager.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/sml_manager.py#L59-L64))**:
+  - Added `seen_events_ever` (tracks all unique events `id:name` ever perceived during the session) and `previously_visible_events` (tracks events visible on the immediately preceding step).
+  - On every `_update_events_wmes()` call, computes `last_event_transitions`:
+    - `first_time_seen`: events in the current 5x5 perception grid that have never been seen before.
+    - `lost_sight`: events that were visible on the previous step (`previously_visible_events`) but are no longer visible in the current 5x5 perception grid.
+- **Timestamped Input & Output Action Logging ([`soar_bridge/server.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/server.py#L25-L38) & [`soar_bridge/config.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/config.py#L19))**:
+  - Configured dual logging to both terminal stdout and `logs/bridge_actions.log` (customizable via `--log-file` / `-l`) with millisecond timestamps (`[YYYY-MM-DD HH:MM:SS.mmm]`).
+  - Logs every incoming perception update as `[INPUT]` (prefixed with `[IMPORTANT]` when `first_time_seen` or `lost_sight` is non-empty, plus dedicated `[IMPORTANT] [INPUT]` lines detailing the exact event seen for the first time or lost sight of).
+  - Logs every outgoing Soar command as `[OUTPUT]` with timestamp and step ID.
+  - Also forwards `important` and `event_transitions` in `grid_ack` so [`js/plugins/SoarLink.js`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/js/plugins/SoarLink.js#L115-L128) logs timestamped `[IMPORTANT]` entries in the RPG Maker DevTools console.
+
+---
+
+## Conversation 16 (2026-11-15)
+
+### User Requests
+1. Activate Soar's **Episodic Memory (EpMem)** on agent creation using an in-memory database and clearing any existing episodes.
+
+### Key Decisions & Architecture
+- **Soar 9.6.5 EpMem Command Verification & Integration ([`soar_bridge/sml_manager.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/sml_manager.py#L141-L148))**:
+  - In Python SML (`Python_sml_ClientInterface`), the method is `agent.ExecuteCommandLine(...)`, and in Soar 9.6.5 the exact CLI flags for setting the database and clearing/re-initializing episodes are:
+    1. `self.agent.ExecuteCommandLine("epmem --enable")` (`Episodic memory enabled.`)
+    2. `self.agent.ExecuteCommandLine("epmem --set database memory")` (`database is now memory`)
+    3. `self.agent.ExecuteCommandLine("epmem --init")` (`Episodic memory system re-initialized.`)
+  - Executed these three commands during `SoarSMLManager.initialize()` immediately before constructing the input-link WMEs and loading productions.
+  - Verified with `epmem --stats` that episodes (`Time: 6` after 5 decision cycles) are actively recorded in SQLite in-memory storage during agent execution.
+
+
+
 
 
 
