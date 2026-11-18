@@ -27,6 +27,17 @@ sp {top-state*apply*clean-completed-commands
 }
 
 ######################################################################################
+# ensuare the top-state has a tag on startup for narrative purposes.
+######################################################################################
+sp {top-state*elaborate*context*startup
+    (state <s> ^superstate nil
+               ^io.input-link.step-id 0)
+-->
+    (<s> ^context <c>)
+    (<c> ^name startup)
+}
+
+######################################################################################
 # ensuare the top-state is available to all sub-states.
 ######################################################################################
 sp {elaborate*top-state*top
@@ -188,11 +199,15 @@ sp {top-state*propose*explore
 ### Then
 ###     elaborate the top-space to show which context I am in.
 ######################################################################################
-sp {explore*elaborate*context
-    (state <s>      ^superstate.operator.name explore
-                    ^top-state <ts>)
+sp {top-state*elaborate*context*explore
+    (state <s> ^superstate nil
+               ^io.input-link <il>)
+    (<il> -^step-id 0
+           ^interactive-events-present false
+          -^command explain)
 -->
-    (<ts> ^context explore)
+    (<s> ^context <c>)
+    (<c> ^name explore)
     (write (crlf) |>>> [SOAR AGENT] Entering Explore Context <<<| (crlf))
 }
 
@@ -258,12 +273,15 @@ sp {top-state*propose*open-chest
 ### Then
 ###     elaborate the top-state to add the open-chest context
 ######################################################################################
-sp {open-chest*elaborate*context
-    (state <s>      ^superstate.operator.name open-chest
-                    ^top-state <ts>)
+sp {top-state*elaborate*context*open-chest
+    (state <s> ^superstate nil
+               ^io.input-link <il>)
+    (<il> ^interactive-events-present true
+         -^command explain)
 -->
-    (<ts> ^context open-chest)
-    (write (crlf) |>>> [SOAR AGENT] Tagging open-chest context <<<|  (crlf))
+    (<s> ^context <c>)
+    (<c> ^name move-to-chest)
+    (write (crlf) |>>> [SOAR AGENT] Tagging open-chest context <<<| (crlf))
 }
 
 ######################################################################################
@@ -302,71 +320,226 @@ sp {open-chest*apply*move-to-chest
 
 ######################################################################################
 ######################################################################################
-# Explain Behaviours Problem Space
+# Narrative Problem Space
 ######################################################################################
 ######################################################################################
 
-sp {top-state*propose*explain-behaviour
+sp {top-state*propose*narrative
     (state <s> ^io.input-link.command explain)
 -->
     (<s> ^operator <o> + >)
-    (<o> ^name explain-behaviour)
-    (write (crlf) |>>> [SOAR AGENT] PROPOSE explain-behaviour Problem Space <<< | (crlf))
+    (<o> ^name narrative)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE narritive Problem Space <<< | (crlf))
 }
 
 ######################################################################################
-# Recall the exploration chunks
-### If
-###     I haven't recalled any exploration memories
-###     I am not currently awaiting results from episodic memory
-### Then
-###     recall a chunk of episodic memory related to exploration.
 ######################################################################################
-sp {explain-behaviour*propose*recall-exploration
-    (state <s>      ^superstate.operator.name explain-behaviour
-                    ^epmem.command <cmd>)
-    -(<s> ^explore-memory)
+# We are doing a kind of binary search to find the boundaries between different
+# segments in episodic memory. We start by searching all the episodes, then we divide
+# the space in half for each search step until the boundary is found. Then we can
+# process the segment and send it to the LLM to generate the next part of the narrative.
+######################################################################################
+######################################################################################
+
+######################################################################################
+# start segmentation
+### If
+###     I have not started narration
+###     I am in the narrative problem space
+### Then
+###     Initialize narration from the first episode
+######################################################################################
+sp {narrative*propose*start
+    (state <s>  ^superstate.operator.name narrative
+                ^top-state <ts>)
+    -(<ts> ^narrative)
+-->
+    (<s> ^operator <o> + =)
+    (<o> ^name start-segmentation)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE start-segmentation <<<| (crlf))
+}
+
+sp {narrative*apply*start 
+    (state <s>  ^operator.name start-segmentation
+                ^top-state <ts>)
+    (<ts>   ^epmem <e>)
+    (<e>    ^command <cmd> 
+            ^present-id <pid>)
+-->
+    (<ts> ^narrative <n>)
+    (<n> ^end <pid>)
+    (<cmd> ^retrieve 1)
+    (write (crlf) |>>> [SOAR AGENT] APPLY start-segmentation <<<| (crlf))
+}
+
+######################################################################################
+# process episode 1
+### If
+###     I am in the narrative problem space.
+###     I have started the narration process. (^narrative <n>) exists
+###     There is a memory awaiting in the retrieval wme (^epmem.result.retrieved <ep>) exists
+###     I have not yet set the current memory in the narrative (<n> ^current) does not exist
+### Then
+###     Create a current link in the narrative.
+###     Create a search link in the narrative.
+###     Set the next-order value in narrative to 2 (this is the next episode)
+###     Set the lo parameter on search to 1 and the high parameter to the last id
+###     Clear the command from epmem
+######################################################################################
+sp {narrative*propose*open-first
+   (state <s> ^superstate.operator.name narrative
+              ^top-state <ts>)
+   (<ts> ^epmem.result.retrieved <ep>
+         ^narrative <n>)
+  -(<n> ^current)
+-->
+   (<s> ^operator <o> + =)
+   (<o> ^name open-first-segment)
+   (write (crlf) |>>> [SOAR AGENT] PROPOSE open-first <<<| (crlf))
+}
+
+sp {narrative*apply*open-first
+   (state <s> ^operator.name open-first-segment
+              ^top-state <ts>)
+   (<ts> ^narrative <n>
+         ^epmem <e>)
+   (<e> ^command <cmd>
+        ^result.retrieved.context.name <cn>)
+   (<cmd> ^retrieve <r>)
+   (<n> ^end <pid>)
+-->
+   (<n> ^current <cur> ^search <srch> ^next-order 2)
+   (<cur> ^context <cn> ^start 1 ^order 1)
+   (<srch> ^lo 1 ^hi <pid>) # search is between hi and lo
+   (<cmd> ^retrieve <r> -)
+   (write (crlf) |>>> [SOAR AGENT] APPLY open-first <<<| (crlf))  
+}
+
+######################################################################################
+# elaborate mid-point
+### If
+###     I have an existing search term
+### Then
+###     Calculate the mid-point between the upper and lower bounds of the search.
+### (We do this so we can do a search on the left-hand side of the range)
+######################################################################################
+sp {narrative*elaborate*mid
+    (state <s>  ^superstate.operator.name narrative    
+                ^top-state <ts>)
+    (<ts> ^narrative.search <srch>)
+    (<srch> ^lo <lo> ^hi <hi>)
+-->
+    (<srch> ^mid (div (+ <lo> <hi>) 2))   
+    (write (crlf) |>>> [SOAR AGENT] Elaborate Mid <<<| (crlf))
+}
+
+######################################################################################
+# search-left
+### If
+###     I have search parameters.
+###     I am not currently awaiting results from a query.
+###     I am in the narrative problem space.
+### Then
+###     probe episodic memory for episodes between low and mid
+###     these episodes should not match the current context.
+######################################################################################
+sp {narrative*propose*search-left-branch
+    (state <s>      ^superstate.operator.name narrative
+                    ^top-state <ts>)
+    (<ts> ^epmem.command <cmd>)
+    (<ts> ^narrative.search <srch>)
+    (<srch> ^lo <lo> ^hi <hi> ^mid { <m> > <lo> < <hi> })
     -(<cmd> ^query)
 -->
     (<s> ^operator <o> + =)
-    (<o> ^name recall-exploration)
-    (write (crlf) |>>> [SOAR AGENT] PROPOSE recall-exploration <<<| (crlf))
+    (<o> ^name search-left-branch)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE search-left-branch <<<| (crlf))
 }
 
-sp {explain-behaviour*apply*recall-exploration
-    (state <s>      ^operator.name recall-exploration
-                    ^epmem.command <cmd>)
+sp {narrative*apply*search-left-branch
+    (state <s>      ^operator.name search-left-branch
+                    ^top-state <ts>)
+    (<ts>           ^epmem.command <cmd>
+                    ^narrative.search <srch>
+                    ^narrative.current.context <cn>)
+    (<srch> ^lo <lo> ^mid <m>)
 -->
-    (<cmd> ^query <q>)
-    (<q>   ^context explore)
-    (write (crlf) |>>> [SOAR AGENT] Querying episodic memory for exploration memories <<<| (crlf))
+    (<cmd>  ^query <q> 
+            ^neg-query <nq>
+            ^after <lo>
+            ^before (+ <m> 1))
+    (<q> ^context <any>)
+    (<nq> ^context <cn>)
+    (write (crlf) |>>> [SOAR AGENT] APPLY search-left-branch <<<| (crlf))
 }
 
-######################################################################################
-# Recall open-chest chunks
-### If
-###     I haven't recalled any open-chest chunks
-###     I am not currently awaiting results from episodic memory
-### Then
-###     recall a chunk of open-chest memory
-######################################################################################
-sp {explain-behaviour*propose*recall-open-chest
-    (state <s>      ^superstate.operator.name explain-behaviour
-                    ^epmem.command <cmd>)
-    -(<s> ^open-chest-memory)
-    -(<cmd> ^query)
+sp {narrative*propose*read-search-results
+    (state <s>      ^superstate.operator.name narrative
+                    ^top-state <ts>)
+    (<ts>           ^epmem <e>)
+    (<e>            ^command.query <q>
+                    ^result.<< success failure >> <q>)
 -->
-    (<s> ^operator <o> + =)
-    (<o> ^name recall-open-chest)
-    (write (crlf) |>>> [SOAR AGENT] PROPOSE recall-open-chest <<<| (crlf))        
+    (<s> ^operator <o> + >)
+    (<o> ^name read-search-results)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE read-search-results <<<| (crlf))
 }
 
-sp {explain-behaviour*apply*recall-open-chest
-    (state <s>      ^operator.name recall-open-chest
-                    ^epmem.command <cmd>)
+# boundary is on the left
+sp {narrative*apply*read-search-results-boundary-left
+    (state <s>  ^operator.name read-search-results
+                ^top-state <ts>)
+    (<ts>       ^narrative <n>
+                ^epmem.result.retrieved.context.name <rn>)
+    (<n>    ^current.context {<cn> <> <rn>}
+            ^search <srch>)
+    (<srch> ^hi <hi> ^mid <m>)
 -->
-    (<cmd> ^query <q>)
-    (<q> ^context open-chest)
-    (write (crlf) |>>> [SOAR AGENT] Querying episodic memory for open-chest memories <<<| (crlf))
+    (<srch> ^hi <hi> -)
+    (<srch> ^hi <m>)
+    (write (crlf) |>>> [SOAR AGENT] Boundary on the left <<<| (crlf))
 }
 
+# boundary is on the right
+# best match was current context
+sp {narrative*apply*read-search-results-boundary-same
+    (state <s>  ^operator.name read-search-results
+                ^top-state <ts>)
+    (<ts>       ^narrative <n>
+                ^epmem.result.retrieved.context.name <cn>)
+    (<n>    ^current.context <cn>
+            ^search <srch>)
+    (<srch> ^lo <lo> ^mid <m>)
+-->
+    (<srch> ^lo <lo> -)
+    (<srch> ^lo <m>)
+    (write (crlf) |>>> [SOAR AGENT] Boundary on the right (same context) <<<| (crlf))
+}
+
+# no matches found
+sp {narrative*apply*read-search-results-boundary-fail
+    (state <s>  ^operator.name read-search-results
+                ^top-state <ts>)
+    (<ts>       ^narrative <n>
+                ^epmem.result.failure)
+    (<n> ^search <srch>)
+    (<srch> ^lo <lo> ^mid <m>)
+-->
+    (<srch> ^lo <lo> -)
+    (<srch> ^lo <m>)
+    (write (crlf) |>>> [SOAR AGENT] Boundary on the right (failed search) <<<| (crlf))          
+}
+
+# clean up
+sp {narrative*apply*read-search-results-cleanup
+    (state <s>  ^operator.name read-search-results
+                ^top-state <ts>)
+    (<ts> ^epmem.command <cmd>)
+    (<cmd> ^query <q> ^neg-query <nq> ^after <a> ^before <b>)
+-->
+    (<cmd>  ^query <q> -
+            ^neg-query <nq> -
+            ^after <a> -
+            ^before <b> -)
+    (write (crlf) |>>> [SOAR AGENT] search-results cleanup <<<| (crlf)) 
+}
