@@ -455,7 +455,7 @@ class SoarSMLManager:
         # Run up to 10 decision cycles so internal bookkeeping operators (e.g., update-map, mark-visited,
         # subgoaling into problem spaces) can complete, stopping immediately once an output-link command is generated.
         if not self.manual_step:
-            max_cycles = 10
+            max_cycles = 5
             for _ in range(max_cycles):
                 self.agent.RunSelf(1)
                 if self.agent.GetNumberCommands() > 0:
