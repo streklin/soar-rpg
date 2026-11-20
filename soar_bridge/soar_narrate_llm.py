@@ -1,3 +1,4 @@
+from langchain.agents import create_agent
 
 class SoarNarrateLLM():
 
@@ -13,4 +14,21 @@ class SoarNarrateLLM():
             Assume that system is answering the question: "What did you do?" when formating the sentence.
         """
 
+        self.agent = create_agent(
+            model="claude-sonnet-4-6",
+            system_prompt=self.system_prompt
+        )
+
+    def produce_next_segment(self, wme: str) -> str:
+        """
         
+        """
+        result = self.agent.invoke(
+            {"messages": [{"role": "user", "content": wme}]}
+        )
+
+        result = result["messages"][-1].content_blocks
+
+        self.narrative.append(result)
+        
+        return result

@@ -336,3 +336,74 @@ sp {top-state*propose*narrative
     (<o> ^name narrative)
     (write (crlf) |>>> [SOAR AGENT] PROPOSE narritive Problem Space <<< | (crlf))
 }
+
+sp {narrate*propose*generate-segment
+    (state <s>  ^superstate.operator.name narrative
+                ^top-state <ts>
+                ^top-state.io.output-link <ol>)
+    (<ts>   ^context <c>)
+    (<c> ^sub-context <sc>)
+    -(<ol> ^narrate)
+-->
+    (<s>    ^operator  <o> + =)
+    (<o>    ^name generate-segment
+            ^sub-context <sc>)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE generate-segment <<< | (crlf))
+}
+
+sp {narrate*apply*generate-segment*achieve-find-chest
+    (state <s>  ^operator <o>
+                ^top-state.context <c>
+                ^top-state.io.output-link <ol>)
+    (<o>    ^name generate-segment
+            ^sub-context <sc>)
+    (<sc>   ^goal achieve-find-chest
+            ^start <start>
+            ^end <end>)
+-->
+    (<ol> ^narrate <n>)
+    (<n>    ^goal achieve-find-chest
+            ^start <start>
+            ^end <end>)
+    (<c> ^sub-context <sc> -)
+    (write (crlf) |>>> [SOAR AGENT] APPLY generate-segment [achieve-find-chest] <<< | (crlf))
+}
+
+sp {narrate*apply*generate-segment*achieve-open-chest
+    (state <s>  ^operator <o>
+                ^top-state.context <c>
+                ^top-state.io.output-link <ol>)
+    (<o>    ^name generate-segment
+            ^sub-context <sc>)
+    (<sc>   ^goal achieve-open-chest
+            ^start <start>
+            ^end    <end>)
+-->
+    (<ol> ^narrate <n>)
+    (<n>    ^goal achieve-open-chest
+            ^start <start>
+            ^end <end>
+            ^success true)
+    (<c> ^sub-context <sc> -)
+    (write (crlf) |>>> [SOAR AGENT] APPLY generate-segment [achieve-open-chest] <<< | (crlf))
+}
+
+sp {narrate*propose*close-narration
+    (state <s>  ^superstate.operator.name narrative
+                ^top-state.context <c>
+                ^top-state.io.output-link <ol>)
+    -(<c> ^sub-context)
+    -(<ol> ^narrate)
+-->
+    (<s> ^operator <o> + >)
+    (<o> ^name close-narration)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE close-narration <<< | (crlf))
+}
+
+sp {narrate*apply*close-narration
+    (state <s>  ^operator.name close-narration
+                ^top-state.io.output-link <ol>)
+-->
+    (<ol> ^close-narration true)
+    (write (crlf) |>>> [SOAR AGENT] APPLY close-narration <<< | (crlf))
+}
