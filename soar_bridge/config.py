@@ -1,8 +1,13 @@
 import os
+import time
 from pathlib import Path
+from dotenv import load_dotenv
 
 # Base Paths
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+# Load environment variables (such as ANTHROPIC_API_KEY) from .env in project root
+load_dotenv(PROJECT_ROOT / ".env")
 DEFAULT_SOAR_HOME = r"C:\Users\genef\Documents\SOAR"
 SOAR_HOME = os.environ.get("SOAR_HOME", DEFAULT_SOAR_HOME)
 SOAR_BIN = os.path.join(SOAR_HOME, "bin")
@@ -15,5 +20,8 @@ BRIDGE_PORT = int(os.environ.get("SOAR_BRIDGE_PORT", "9009"))
 DEFAULT_AGENT_NAME = "SoarRPGAgent"
 DEFAULT_SOAR_AGENT_FILE = str(PROJECT_ROOT / "soar_agents" / "grid_monitor.soar")
 
-# Bridge Action & Perception Log File
-DEFAULT_BRIDGE_LOG_FILE = str(PROJECT_ROOT / "logs" / "bridge_actions.log")
+# Bridge & Narrative Log Directories and Startup-Timestamped Bridge Log File
+STARTUP_TIMESTAMP = time.strftime("%Y%m%d_%H%M%S")
+BRIDGE_LOGS_DIR = PROJECT_ROOT / "logs" / "bridge_logs"
+NARRATIVE_LOGS_DIR = PROJECT_ROOT / "logs" / "narrative"
+DEFAULT_BRIDGE_LOG_FILE = str(BRIDGE_LOGS_DIR / f"bridge_{STARTUP_TIMESTAMP}.log")

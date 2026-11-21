@@ -111,7 +111,10 @@ $RECYCLE.BIN/
 !.vscode/extensions.json
 
 # =============================================================================
-# Logs & Scratch Directories
+# Logs, Environment Secrets & Scratch Directories
 # =============================================================================
+.env
+.env.*
 *.log
+logs/
 scratch/

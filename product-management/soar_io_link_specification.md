@@ -323,6 +323,41 @@ Advances or closes an open dialogue window (`Window_Message`) when an NPC or eve
 
 ---
 
+#### Command 6: Narrate Event Segment (`^narrate`)
+Sends an episodic memory event segment to [`SoarNarrateLLM.produce_next_segment(wme)`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/soar_narrate_llm.py) in the Python bridge to generate a natural-language sentence for that segment.
+
+**Soar WME Structure**:
+```text
+(state <s> ^io.output-link <ol>)
+(<ol> ^narrate <n>)
+(<n> ^goal <goal-name>
+     ^start <start-cycle>
+     ^end <end-cycle>)
+```
+
+**Python Bridge Execution**:
+- Serializes the WMEs under `^narrate` into canonical Soar WME syntax: `(<id> ^end <end> ^goal <goal> ^start <start>)`.
+- Calls `SoarNarrateLLM.produce_next_segment(wme_string)`.
+- Marks `^narrate` with `^status complete`.
+
+---
+
+#### Command 7: Finalize & Output Narrative (`^close-narration`)
+Instructs the Python bridge to assemble all generated narrative segments via [`SoarNarrateLLM.build_narrative()`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/soar_narrate_llm.py) and write the completed narrative to `logs/narrative/narrative_<TIMESTAMP>.txt`.
+
+**Soar WME Structure**:
+```text
+(state <s> ^io.output-link <ol>)
+(<ol> ^close-narration <cn>)
+```
+
+**Python Bridge Execution**:
+- Calls `SoarNarrateLLM.build_narrative()`.
+- Writes the resulting text to `logs/narrative/narrative_YYYYMMDD_HHMMSS.txt`.
+- Marks `^close-narration` with `^status complete`.
+
+---
+
 ### 3.2 Output Command Lifecycle & Handshake
 
 ```

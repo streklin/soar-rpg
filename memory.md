@@ -336,6 +336,33 @@ This document maintains a persistent history of user requests, system decisions,
   - Executed these three commands during `SoarSMLManager.initialize()` immediately before constructing the input-link WMEs and loading productions.
   - Verified with `epmem --stats` that episodes (`Time: 6` after 5 decision cycles) are actively recorded in SQLite in-memory storage during agent execution.
 
+---
+
+## Conversation 17 (2026-11-21)
+
+### User Requests
+1. Integrate [`soar_bridge/soar_narrate_llm.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/soar_narrate_llm.py) (`SoarNarrateLLM`) with the Python SML bridge:
+   - When the `narrate` command is posted to `io.output-link`, pass the WMEs in `narrate` to `produce_next_segment()`.
+   - When the `close-narration` command is provided on `io.output-link`, run `build_narrative()` and output the results to a logfile `narrative_TIMESTAMP.txt` where `TIMESTAMP` is the current timestamp.
+   - Generate an implementation plan first.
+
+### Key Decisions & Architecture
+- Authored implementation plan [`product-management/soar_narrate_llm_integration_plan.md`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/product-management/soar_narrate_llm_integration_plan.md) covering WME serialization on `io.output-link`, `SoarNarrateLLM` string extraction hardening, non-blocking async invocation in `SoarBridgeServer`, and timestamped file output (`logs/narrative_<TIMESTAMP>.txt`).
+- **Implemented `SoarNarrateLLM` Bridge Integration**:
+  - **WME Serialization ([`soar_bridge/sml_manager.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/sml_manager.py#L466-L561))**: Added `_serialize_identifier_wmes(ident)` to format any `io.output-link` command identifier (or nested child identifier) into canonical Soar WME syntax `(N1 ^end 329 ^goal achieve-find-chest ^start 6)` and attach `"wme_string"` to each command dictionary before marking `cmd.AddStatusComplete()`.
+  - **LLM Output Normalization ([`soar_bridge/soar_narrate_llm.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/soar_narrate_llm.py#L40-L73))**: Updated `produce_next_segment()` to extract a plain string from LangChain's `content_blocks` / `content` so `build_narrative()` cleanly joins all generated segments with `" "`.
+  - **Command Routing & Timestamped Narrative Log ([`soar_bridge/server.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/server.py#L97-L150))**: Added `_handle_output_commands()`, invoked on both `grid_update` and `_poll_pending_commands_loop()` (for manual debugger stepping):
+    - On `narrate`: passes `cmd["wme_string"]` to `SoarNarrateLLM.produce_next_segment()`.
+    - On `close-narration`: calls `SoarNarrateLLM.build_narrative()` and writes the completed narrative to `logs/narrative_<TIMESTAMP>.txt`.
+  - **Duplicate Execution Guard (`^status complete`)**: Added `_is_command_already_completed(cmd)` and `processed_command_tags` tracking in [`soar_bridge/sml_manager.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/sml_manager.py#L507-L545) (plus a `status == "complete"` check in [`soar_bridge/server.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/server.py#L106-L125)) so any `narrate` or other output-link command that already has `^status complete` is skipped and only runs once per output-link lifecycle.
+  - **Flat vs. Identifier Output-Link Command Support (`^close-narration true` vs. `^close-narration <cn>`)**: In Soar SML, `agent.GetNumberCommands()` / `agent.GetCommand(i)` only enumerates child **Identifiers** on `io.output-link` and ignores flat constant attributes like `(<ol> ^close-narration true)`. Updated [`soar_bridge/sml_manager.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/sml_manager.py#L583-L602) to also inspect direct non-Identifier children of `agent.GetOutputLink()` (deduplicated by `GetTimeTag()`), and updated [`soar_agents/soar_narrate_v3.soar`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_agents/soar_narrate_v3.soar#L394-L413) to use `(<ol> ^close-narration <cn>)` with a `-(<ol> ^close-narration)` proposal guard.
+  - **Environment File (`.env`) Auto-Loading**: Added `load_dotenv(PROJECT_ROOT / ".env")` to [`soar_bridge/config.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/config.py#L1-L9) and [`soar_bridge/soar_narrate_llm.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/soar_narrate_llm.py#L1-L5) so `ANTHROPIC_API_KEY` is automatically loaded into `os.environ` at startup, and added `.env` to [`.gitignore`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/.gitignore#L115-L120).
+  - **Per-Run Timestamped Log Folders (`logs/bridge_logs/` & `logs/narrative/`)**: Updated [`soar_bridge/config.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/config.py#L23-L28) and [`soar_bridge/server.py`](file:///c:/Users/genef/Documents/FoxyAdventureGames/VideoGamePrototypes/SoarRPG/soar_bridge/server.py#L128-L143) so each bridge run creates a dedicated startup-timestamped log file at `logs/bridge_logs/bridge_<TIMESTAMP>.log`, and `close-narration` writes narrative output files to `logs/narrative/narrative_<TIMESTAMP>.txt`.
+
+
+
+
+
 
 
 

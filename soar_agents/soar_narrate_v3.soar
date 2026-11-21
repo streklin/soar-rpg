@@ -53,6 +53,9 @@ sp {elaborate*top-state*sub
    (<s> ^top-state <ts>)
 }
 
+######################################################################################
+# waits for RPGMaker / Soar Bridge to do its thing
+######################################################################################
 sp {top-state*propose*wait
    (state <s>   ^attribute state
                 ^choices none
@@ -394,6 +397,7 @@ sp {narrate*propose*close-narration
                 ^top-state.io.output-link <ol>)
     -(<c> ^sub-context)
     -(<ol> ^narrate)
+    -(<ol> ^close-narration)
 -->
     (<s> ^operator <o> + >)
     (<o> ^name close-narration)
@@ -404,6 +408,6 @@ sp {narrate*apply*close-narration
     (state <s>  ^operator.name close-narration
                 ^top-state.io.output-link <ol>)
 -->
-    (<ol> ^close-narration true)
+    (<ol> ^close-narration <cn>)
     (write (crlf) |>>> [SOAR AGENT] APPLY close-narration <<< | (crlf))
 }

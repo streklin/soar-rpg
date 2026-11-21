@@ -80,6 +80,8 @@ This project integrates an **RPG Maker MZ/MV** game engine with the **Soar Cogni
   - **Instant Relocation**: `(<ol> ^locate <l>) (<l> ^x <x> ^y <y>)` / `^teleport`. Executed in RPG Maker via `$gamePlayer.locate(x, y)`.
   - **Interact with Event**: `(<ol> ^interact <int>)` (optional `^x <x> ^y <y>`). Triggers interactive events on/facing the player or at adjacent coordinates `(x, y)`.
   - **Advance / Dismiss Text Window**: `(<ol> ^advance-text <at>)` / `^dismiss-text`. Advances or closes the active `Window_Message` dialogue box.
+  - **Narrate Event Segment (Bridge -> LLM)**: `(<ol> ^narrate <n>) (<n> ^goal <g> ^start <s> ^end <e>)`. Serializes the WMEs in `^narrate` (e.g. `(N1 ^end 329 ^goal achieve-find-chest ^start 6)`) and passes them to `SoarNarrateLLM.produce_next_segment()`.
+  - **Finalize Narrative (Bridge -> Logfile)**: `(<ol> ^close-narration <cn>)`. Runs `SoarNarrateLLM.build_narrative()` and writes the full narrative to `logs/narrative/narrative_<TIMESTAMP>.txt`.
   - **Command Lifecycle**: Bridge marks processed commands with `^status complete`, and Soar retracts them on the subsequent cycle.
 
 ---
@@ -164,6 +166,6 @@ The bridge terminal displays incoming perception acknowledgments, visible events
 - [x] **Phase 2.5: Elaboration Terminal Monitor**: Soar elaboration rules acknowledging perception data, events, and dialogue with wait operators preventing impasses.
 - [x] **Phase 3: Output Link & Action Parser**: Soar command output parsing (`move`, `move-to`, `locate`, `interact`, `advance-text`), WebSocket dispatch, and RPG Maker execution.
 - [x] **Phase 3.5: Interactive Event, Text Window & Movement Perception**: Full input-link awareness of visible interactive events (`^event`), NPC dialogue (`^text-window`), and movement state (`^is-moving`).
-- [x] **Phase 3.8: Timestamped Input/Output & [IMPORTANT] Event Transition Logging**: Logs all input perceptions and output actions with millisecond timestamps to console and `logs/bridge_actions.log`, tagging entries with `[IMPORTANT]` when an event is seen for the first time or when the agent loses sight of a previously visible event.
+- [x] **Phase 3.8: Timestamped Input/Output & [IMPORTANT] Event Transition Logging**: Logs all input perceptions and output actions with millisecond timestamps to console and a per-run timestamped log file in `logs/bridge_logs/bridge_<TIMESTAMP>.log`, tagging entries with `[IMPORTANT]` when an event is seen for the first time or when the agent loses sight of a previously visible event.
 - [x] **Phase 3.9: Episodic Memory (EpMem) Activation**: Automatically enables and initializes Soar's in-memory Episodic Memory (`epmem --enable`, `epmem --set database memory`, `epmem --init`) on agent creation.
-- [ ] **Phase 4: Cognitive Agent Behavior**: Authoring higher-level Soar production rules (`.soar`) for autonomous navigation, event interaction, and narrative construction.
+- [x] **Phase 4: Cognitive Agent Narrative Generation (`SoarNarrateLLM`)**: Integrates `soar_narrate_llm.py` with the bridge (`^narrate` and `^close-narration` output-link commands), outputting completed narratives to `logs/narrative/narrative_<TIMESTAMP>.txt`.

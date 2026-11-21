@@ -76,6 +76,10 @@ class SoarSMLManager:
             "text": "none"
         }
 
+        # Track already-processed output-link command timetag/identifiers so a command
+        # with ^status complete is never executed more than once per output-link lifecycle
+        self.processed_command_tags = set()
+
     def _setup_sml_environment(self) -> None:
         if not os.path.isdir(SOAR_BIN):
             raise FileNotFoundError(f"Soar bin directory not found at: {SOAR_BIN}")
@@ -463,10 +467,71 @@ class SoarSMLManager:
 
         return updated_state
 
+    def _serialize_identifier_wmes(self, ident) -> str:
+        """
+        Formats a Soar Identifier and its children into a canonical Soar WME string:
+        e.g., "(N42 ^end 329 ^goal achieve-find-chest ^start 6)"
+        If the Identifier has a single child that is itself an Identifier (such as
+        (<ol> ^narrate <n>) (<n> ^segment <seg>) (<seg> ^goal ... ^start ... ^end ...)),
+        unwraps and formats that child Identifier so both flat and nested ^narrate
+        commands produce the expected WME string.
+        """
+        target_id = ident
+        non_status_children = []
+        for j in range(ident.GetNumberChildren()):
+            child = ident.GetChild(j)
+            if child.GetAttribute() != "status":
+                non_status_children.append(child)
+
+        if len(non_status_children) == 1 and non_status_children[0].IsIdentifier():
+            nested_id = non_status_children[0].ConvertToIdentifier()
+            if nested_id is not None:
+                target_id = nested_id
+
+        id_symbol = target_id.GetValueAsString() or target_id.GetIdentifierName()
+        pairs = []
+        for j in range(target_id.GetNumberChildren()):
+            child = target_id.GetChild(j)
+            attr = child.GetAttribute()
+            if attr == "status":
+                continue
+            val = child.GetValueAsString()
+            pairs.append((attr, val))
+
+        pairs.sort(key=lambda item: item[0])
+        if pairs:
+            attrs_str = " ".join(f"^{attr} {val}" for attr, val in pairs)
+            return f"({id_symbol} {attrs_str})"
+        return f"({id_symbol})"
+
+    def _is_command_already_completed(self, cmd) -> bool:
+        """
+        Checks if a command Identifier on io.output-link already has (^status complete)
+        or has already been processed in a prior output-link read.
+        """
+        timetag = cmd.GetTimeTag()
+        if timetag in self.processed_command_tags:
+            return True
+
+        status_val = cmd.GetParameterValue("status")
+        if status_val and str(status_val).lower() == "complete":
+            self.processed_command_tags.add(timetag)
+            return True
+
+        for j in range(cmd.GetNumberChildren()):
+            child = cmd.GetChild(j)
+            if child.GetAttribute() == "status" and str(child.GetValueAsString()).lower() == "complete":
+                self.processed_command_tags.add(timetag)
+                return True
+
+        return False
+
     def get_pending_commands(self) -> List[Dict[str, Any]]:
         """
-        Parses commands from Soar's io.output-link (e.g., move, move-to, interact, advance-text).
-        Marks processed commands with ^status complete in working memory so Soar rules can retract them.
+        Parses commands from Soar's io.output-link (e.g., move, move-to, interact,
+        advance-text, narrate, close-narration).
+        Skips any command whose status is already 'complete' so each command only executes once.
+        Marks newly processed commands with ^status complete in working memory so Soar rules can retract them.
         """
         if not self._is_initialized or not self.agent:
             return []
@@ -475,23 +540,65 @@ class SoarSMLManager:
         num_commands = self.agent.GetNumberCommands()
         for i in range(num_commands):
             cmd = self.agent.GetCommand(i)
+            if self._is_command_already_completed(cmd):
+                continue
+
             cmd_name = cmd.GetCommandName()
-            cmd_dict = {"command": cmd_name}
+            cmd_dict = {
+                "command": cmd_name,
+                "wme_string": self._serialize_identifier_wmes(cmd)
+            }
 
             for j in range(cmd.GetNumberChildren()):
                 child = cmd.GetChild(j)
                 attr = child.GetAttribute()
-                val = child.GetValueAsString()
-                try:
-                    if val.isdigit() or (val.startswith("-") and val[1:].isdigit()):
-                        val = int(val)
-                except Exception:
-                    pass
-                cmd_dict[attr] = val
+                if child.IsIdentifier():
+                    sub_id = child.ConvertToIdentifier()
+                    if sub_id is not None:
+                        for k in range(sub_id.GetNumberChildren()):
+                            sub_child = sub_id.GetChild(k)
+                            sub_attr = sub_child.GetAttribute()
+                            sub_val = sub_child.GetValueAsString()
+                            try:
+                                if sub_val.isdigit() or (sub_val.startswith("-") and sub_val[1:].isdigit()):
+                                    sub_val = int(sub_val)
+                            except Exception:
+                                pass
+                            cmd_dict[sub_attr] = sub_val
+                else:
+                    val = child.GetValueAsString()
+                    try:
+                        if val.isdigit() or (val.startswith("-") and val[1:].isdigit()):
+                            val = int(val)
+                    except Exception:
+                        pass
+                    cmd_dict[attr] = val
 
+            self.processed_command_tags.add(cmd.GetTimeTag())
             commands.append(cmd_dict)
             logger.info(f"[OUTPUT] Retrieved Soar output-link command: {cmd_dict}")
             cmd.AddStatusComplete()
+
+        # Also inspect direct children of io.output-link in case a command was added
+        # as a flat constant WME (e.g., (<ol> ^close-narration true)) rather than an Identifier
+        ol = self.agent.GetOutputLink()
+        if ol is not None:
+            for k in range(ol.GetNumberChildren()):
+                child = ol.GetChild(k)
+                if not child.IsIdentifier():
+                    timetag = child.GetTimeTag()
+                    if timetag in self.processed_command_tags:
+                        continue
+                    self.processed_command_tags.add(timetag)
+                    attr_name = child.GetAttribute()
+                    val_str = child.GetValueAsString()
+                    cmd_dict = {
+                        "command": attr_name,
+                        "value": val_str,
+                        "wme_string": f"(output-link ^{attr_name} {val_str})"
+                    }
+                    commands.append(cmd_dict)
+                    logger.info(f"[OUTPUT] Retrieved Soar flat output-link command: {cmd_dict}")
 
         if commands:
             self.agent.Commit()
@@ -541,5 +648,6 @@ class SoarSMLManager:
                 self.event_wme_ids.clear()
                 self.seen_events_ever.clear()
                 self.previously_visible_events.clear()
+                self.processed_command_tags.clear()
                 self._is_initialized = False
         logger.info("Soar SML Manager shutdown complete.")
