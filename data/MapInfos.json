@@ -9,5 +9,6 @@ null,
 {"id":7,"expanded":false,"name":"EXP_07","order":7,"parentId":0,"scrollX":1081.3333333333333,"scrollY":612,"quick":false},
 {"id":8,"expanded":false,"name":"EXP_08","order":8,"parentId":0,"scrollX":0,"scrollY":0,"quick":false},
 {"id":9,"expanded":false,"name":"EXP_09","order":9,"parentId":0,"scrollX":0,"scrollY":0,"quick":false},
-{"id":10,"expanded":false,"name":"EXP_10","order":10,"parentId":0,"scrollX":0,"scrollY":0,"quick":false}
+{"id":10,"expanded":false,"name":"EXP_10","order":10,"parentId":0,"scrollX":0,"scrollY":0,"quick":false},
+{"id":11,"expanded":false,"name":"Development Map","order":11,"parentId":0,"scrollX":0,"scrollY":0,"quick":false}
 ]

@@ -13,7 +13,7 @@ class SoarNarrateLLM():
             You convert event segments from a Soar cognitive agent into short natural-language descriptions.
 
             Context:
-            - The agent's overall task was to find a treasure chest and open it.
+            - The agent's overall task was to find all treasure chest and open them.
             - Each input is one event segment, written as a Soar working memory structure:
                 (<id> ^goal <goal-name> ^start <cycle> ^end <cycle>)
             ^goal is the subgoal the agent was pursuing, and ^start/^end are the decision cycles it spanned.

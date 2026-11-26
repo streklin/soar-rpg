@@ -23,6 +23,7 @@ from soar_bridge.config import (
 )
 from soar_bridge.sml_manager import SoarSMLManager
 from soar_bridge.soar_narrate_llm import SoarNarrateLLM
+from soar_bridge.log_narrate_llm import LogNarrateLLM
 
 def setup_logging(log_file: Optional[str] = DEFAULT_BRIDGE_LOG_FILE) -> None:
     handlers = [logging.StreamHandler(sys.stdout)]
@@ -87,6 +88,7 @@ class SoarBridgeServer:
             manual_step=manual_step
         )
         self.narrate_llm: Optional[SoarNarrateLLM] = None
+        self.log_narrate_llm: Optional[LogNarrateLLM] = None
         self.clients = set()
 
     def _get_narrate_llm(self) -> SoarNarrateLLM:
@@ -94,6 +96,46 @@ class SoarBridgeServer:
             logger.info("Initializing SoarNarrateLLM agent...")
             self.narrate_llm = SoarNarrateLLM()
         return self.narrate_llm
+
+    def _get_log_narrate_llm(self) -> LogNarrateLLM:
+        if self.log_narrate_llm is None:
+            logger.info("Initializing LogNarrateLLM agent...")
+            self.log_narrate_llm = LogNarrateLLM()
+        return self.log_narrate_llm
+
+    @staticmethod
+    def _current_log_file() -> Optional[Path]:
+        """
+        The bridge log this run is writing to; falls back to the newest log in BRIDGE_LOGS_DIR.
+        """
+        for handler in logging.getLogger().handlers:
+            if isinstance(handler, logging.FileHandler):
+                handler.flush()
+                return Path(handler.baseFilename)
+        return LogNarrateLLM.find_latest_log(BRIDGE_LOGS_DIR)
+
+    async def _narrate_latest_log(self, timestamp: str) -> None:
+        """
+        Narrates the most recent bridge log with LogNarrateLLM and saves it next to the
+        Soar-generated narrative as log_narrative_TIMESTAMP.txt.
+        """
+        log_file = self._current_log_file()
+        if log_file is None or not log_file.is_file():
+            logger.warning("[OUTPUT] [NARRATIVE] No bridge log found; skipping log narration.")
+            return
+
+        logger.info(f"[OUTPUT] [NARRATIVE] Generating log narration from '{log_file}'...")
+        try:
+            llm = self._get_log_narrate_llm()
+            log_narrative = await asyncio.to_thread(llm.generate, log_file)
+            log_narrative_file = NARRATIVE_LOGS_DIR / f"log_narrative_{timestamp}.txt"
+            log_narrative_file.write_text(log_narrative + "\n", encoding="utf-8")
+            logger.info(
+                f"[IMPORTANT] [OUTPUT] [NARRATIVE] Log narration saved to '{log_narrative_file}':\n"
+                f"{log_narrative}"
+            )
+        except Exception as e:
+            logger.error(f"Error generating log narration from '{log_file}': {e}", exc_info=True)
 
     async def _handle_output_commands(self, commands: list, target_websocket=None) -> None:
         """
@@ -140,6 +182,8 @@ class SoarBridgeServer:
                     )
                 except Exception as e:
                     logger.error(f"Error building or saving final narrative on 'close-narration': {e}", exc_info=True)
+                else:
+                    await self._narrate_latest_log(timestamp)
 
             else:
                 logger.info(f"[OUTPUT] Step #{self.sml_manager.step_counter} | Dispatching Soar command to RPG Maker: {cmd}")
