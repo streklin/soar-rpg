@@ -368,6 +368,23 @@ if (window._SoarLinkLoaded) {
                 return this.isEventInteractive(event);
             }
 
+            // Can the player get to (touch) an event at (x, y) from where they stand? True when the
+            // event's own tile is reachable (e.g. an opened door the player can walk through), or
+            // when a reachable neighbouring tile has no wall between it and the event, so the
+            // player can walk into it. An event seen through a closed door or past a wall is not.
+            isEventReachable(x, y, reachable) {
+                const map = window.$gameMap;
+                const player = window.$gamePlayer;
+                if (reachable.has(x, y)) {
+                    return true;
+                }
+                // direction from the neighbour towards the event: 2 down, 4 left, 6 right, 8 up
+                const neighbours = [[x, y - 1, 2], [x - 1, y, 6], [x + 1, y, 4], [x, y + 1, 8]];
+                return neighbours.some(([nx, ny, d]) =>
+                    map.isValid(nx, ny) && reachable.has(nx, ny) && player.isMapPassable(nx, ny, d)
+                );
+            }
+
             getVisibleInteractiveEvents(radius = this.radius) {
                 if (!window.$gamePlayer || !window.$gameMap) {
                     return [];
@@ -376,6 +393,7 @@ if (window._SoarLinkLoaded) {
                 const centerX = window.$gamePlayer.x;
                 const centerY = window.$gamePlayer.y;
                 const visibleEvents = [];
+                const reachable = this.getReachableTiles();
 
                 for (let dy = -radius; dy <= radius; dy++) {
                     for (let dx = -radius; dx <= radius; dx++) {
@@ -397,7 +415,8 @@ if (window._SoarLinkLoaded) {
                                     y: ty,
                                     dx: dx,
                                     dy: dy,
-                                    trigger: ev._trigger
+                                    trigger: ev._trigger,
+                                    reachable: this.isEventReachable(tx, ty, reachable)
                                 });
                             }
                         }

@@ -243,8 +243,9 @@ sp {top-state*apply*set-current-goal
     (<g>    ^objective search
             ^target <t>
             ^success false)
+    ### Any chest will do ("chest", "chest A", "chest B", ...), like potions.
     (<t>    ^class chest
-            ^name chest)
+            ^name any)
     (write (crlf) |>>> [SOAR AGENT] Set the primary goal to find-chest <<<| (crlf))
 }
 
@@ -442,6 +443,8 @@ sp {top-state*propose*set-monster-goal
                 ^known-objects <m>)
     (<m>    ^class monster
             ^name <n>)
+    ### a monster behind a closed door isn't the one in my way
+    -(<m>   ^reachable false)
     -(<s>   ^frontier)
     -(<s>   ^needs-map-update true)
     -{(<s>  ^known-objects <k>)
@@ -485,6 +488,106 @@ sp {top-state*apply*set-monster-goal*record-blocked
             ^name <n>
             ^start <id>
             ^end <id>)
+}
+
+######################################################################################
+# work on whichever pending goal I can actually achieve
+### Doors can be chained: the switch for door B may sit behind door D, whose switch sits
+### behind door C, and so on. Goals are stacked in the order the doors were seen, which
+### isn't necessarily the order they can be opened in.
+### If
+###     I can't reach anything that satisfies my current goal
+###     a goal further down the stack (^pending-goal) has a target I know and can reach
+### Then
+###     put that goal on top of the stack (keeping the current goal to resume afterwards).
+### The original copy of the promoted goal stays in the stack; drop-completed-goal removes
+### it when it comes back round.
+######################################################################################
+sp {top-state*propose*promote-goal*name
+    (state <s>  ^superstate nil
+                ^name soar-agent
+                ^current-goal <g>
+                ^pending-goal { <p> <> <g> }
+                ^known-objects <obj>)
+    (<p>    ^target <t>)
+    (<t>    ^class <c>
+            ^name { <n> <> any })
+    (<obj>  ^class <c>
+            ^name <n>)
+    -(<obj> ^reachable false)
+    -{(<s>  ^known-objects <k>)
+      (<k>  ^matches-target true)}
+-->
+    (<s>    ^operator <o> + > =)
+    (<o>    ^name promote-goal
+            ^promote <p>)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE promote-goal (| <c> | | <n> | is within reach) <<<| (crlf))
+}
+
+sp {top-state*propose*promote-goal*any
+    (state <s>  ^superstate nil
+                ^name soar-agent
+                ^current-goal <g>
+                ^pending-goal { <p> <> <g> }
+                ^known-objects <obj>)
+    (<p>    ^target <t>)
+    (<t>    ^class <c>
+            ^name any)
+    (<obj>  ^class <c>)
+    -(<obj> ^reachable false)
+    -{(<s>  ^known-objects <k>)
+      (<k>  ^matches-target true)}
+-->
+    (<s>    ^operator <o> + > =)
+    (<o>    ^name promote-goal
+            ^promote <p>)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE promote-goal (a | <c> | is within reach) <<<| (crlf))
+}
+
+sp {top-state*apply*promote-goal
+    (state <s>  ^operator <o>
+                ^current-goal <g>)
+    (<o>    ^name promote-goal
+            ^promote <p>)
+    (<p>    ^objective <obj>
+            ^target <t>)
+-->
+    (<s>    ^current-goal <g> -)
+    (<s>    ^current-goal <ng>)
+    (<ng>   ^objective <obj>
+            ^target <t>
+            ^success false
+            ^resume <g>)
+    (write (crlf) |>>> [SOAR AGENT] APPLY promote-goal <<<| (crlf))
+}
+
+### A goal whose target was already completed out of order (e.g. via promote-goal) is
+### skipped when it comes back to the top of the stack.
+sp {top-state*propose*drop-completed-goal
+    (state <s>  ^superstate nil
+                ^name soar-agent
+                ^current-goal <g>
+                ^completed-objects <d>)
+    (<g>    ^target <t>
+            ^resume <r>)
+    (<t>    ^class <c>
+            ^name { <n> <> any })
+    (<d>    ^class <c>
+            ^name <n>)
+-->
+    (<s>    ^operator <o> + > =)
+    (<o>    ^name drop-completed-goal)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE drop-completed-goal (| <c> | | <n> | already done) <<<| (crlf))
+}
+
+sp {top-state*apply*drop-completed-goal
+    (state <s>  ^operator.name drop-completed-goal
+                ^current-goal <g>)
+    (<g>    ^resume <r>)
+-->
+    (<s>    ^current-goal <g> -)
+    (<s>    ^current-goal <r>)
+    (write (crlf) |>>> [SOAR AGENT] APPLY drop-completed-goal <<<| (crlf))
 }
 
 ######################################################################################
@@ -536,7 +639,8 @@ sp {top-state*propose*record-seen
     (<obj>  ^class <c>
             ^name <n>
             ^x <x>
-            ^y <y>)
+            ^y <y>
+            ^reachable <r>)
     -{(<ts>  ^known-objects <k>)
       (<k>   ^class <c> ^x <x> ^y <y>)}
     -{(<ts>  ^completed-objects <d>)
@@ -547,8 +651,9 @@ sp {top-state*propose*record-seen
             ^class <c>
             ^obj-name <n>
             ^x <x>
-            ^y <y>)
-    (write (crlf) |>>> [SOAR AGENT] PROPOSE seen object | <c> | | <n> | at [| <x> |, | <y> |] <<<| (crlf))
+            ^y <y>
+            ^reachable <r>)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE seen object | <c> | | <n> | at [| <x> |, | <y> |] (reachable | <r> |) <<<| (crlf))
 }
 
 sp {top-state*apply*record-seen
@@ -558,14 +663,58 @@ sp {top-state*apply*record-seen
             ^class <c>
             ^obj-name <n>
             ^x <x>
-            ^y <y>)
+            ^y <y>
+            ^reachable <r>)
 -->
     (<ts>   ^known-objects <k>)
     (<k>    ^class <c>
             ^name <n>
             ^x <x>
-            ^y <y>)
+            ^y <y>
+            ^reachable <r>)
     (write (crlf) |>>> [SOAR AGENT] APPLY seen object | <c> | | <n> | at [| <x> |, | <y> |] <<<| (crlf))
+}
+
+######################################################################################
+# keep track of whether I can get to a known object
+### An object can be in view without being reachable (e.g. a switch seen through a
+### closed door). ^reachable is copied from the input-link when the object is first seen,
+### and updated whenever it is seen again with a different value (e.g. after its door
+### is opened or the monster in front of it is defeated). Out of view, the last value seen
+### is kept.
+######################################################################################
+sp {top-state*propose*update-reachable
+    (state <s>  ^superstate nil
+                ^name soar-agent
+                ^io.input-link.seen <obj>
+                ^top-state <ts>)
+    (<obj>  ^class <c>
+            ^x <x>
+            ^y <y>
+            ^reachable <r>)
+    (<ts>   ^known-objects <k>)
+    (<k>    ^class <c>
+            ^x <x>
+            ^y <y>
+            ^reachable { <old> <> <r> })
+-->
+    (<s>    ^operator <o> + > =)
+    (<o>    ^name update-reachable
+            ^obj <k>
+            ^old <old>
+            ^new <r>)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE update-reachable | <c> | at [| <x> |, | <y> |] -> | <r> | <<<| (crlf))
+}
+
+sp {top-state*apply*update-reachable
+    (state <s>  ^operator <o>)
+    (<o>    ^name update-reachable
+            ^obj <k>
+            ^old <old>
+            ^new <r>)
+-->
+    (<k>    ^reachable <old> -
+            ^reachable <r>)
 }
 
 ######################################################################################
@@ -581,7 +730,10 @@ sp {top-state*apply*record-seen
 ######################################################################################
 # which known objects satisfy the current goal?
 ### A goal's target is (^class <c> ^name <n>). ^name any matches every object of that
-### class (used for potions and monsters, where any instance will do).
+### class (used for chests and potions, where any instance will do).
+### Objects I can see but can't get to (^reachable false) don't count: heading for one
+### makes RPG Maker fail to find a path, so I'd stop short of it over and over. Instead I
+### keep searching (or deal with what's in the way) until I see it again and can reach it.
 ######################################################################################
 sp {elaborate*known-object*matches-target*name
     (state <s>  ^superstate nil
@@ -591,6 +743,7 @@ sp {elaborate*known-object*matches-target*name
             ^name <n>)
     (<obj>  ^class <c>
             ^name <n>)
+    -(<obj> ^reachable false)
 -->
     (<obj>  ^matches-target true)
 }
@@ -602,6 +755,7 @@ sp {elaborate*known-object*matches-target*any
     (<t>    ^class <c>
             ^name any)
     (<obj>  ^class <c>)
+    -(<obj> ^reachable false)
 -->
     (<obj>  ^matches-target true)
 }
@@ -757,6 +911,29 @@ sp {achieve-objective*apply*complete-objective*resume-goal
 -->
     (<ts>   ^current-goal <old>)
     (write (crlf) |>>> [SOAR AGENT] APPLY complete-objective: resuming previous goal <<<| (crlf))
+}
+
+### Pressing switch <n> opens door <n>. The area behind the door was never added to the
+### frontier (it was unreachable when I saw it), so put the door's tile on the frontier
+### to go back and look through it.
+sp {achieve-objective*apply*complete-objective*revisit-door
+    (state <s>  ^operator <o>
+                ^top-state <ts>)
+    (<o>    ^name complete-objective
+            ^obj <obj>)
+    (<obj>  ^class switch
+            ^name <n>)
+    (<ts>   ^known-objects <door>)
+    (<door> ^class door
+            ^name <n>
+            ^x <x>
+            ^y <y>)
+    -{(<ts> ^frontier <f>)
+      (<f>  ^x <x> ^y <y>)}
+-->
+    (<ts>   ^frontier <nf>)
+    (<nf>   ^x <x> ^y <y>)
+    (write (crlf) |>>> [SOAR AGENT] APPLY complete-objective: door | <n> | is open, revisit [| <x> |, | <y> |] <<<| (crlf))
 }
 
 ### Narrative: mark the segment being tracked as successful (chest opened / switch pressed).

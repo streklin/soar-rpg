@@ -222,7 +222,7 @@ class SoarSMLManager:
         - Each cell connects to north, south, east, and west neighbors
         - Outer border edges link to a boundary cell with ^content impassable
         - ^interactive-events-present ("true" | "false") on input-link
-        - ^seen (<k> ^class ^name ^full-name ^id ^x ^y ^dx ^dy) per visible object (added in _update_seen_wmes)
+        - ^seen (<k> ^class ^name ^full-name ^id ^x ^y ^dx ^dy ^reachable) per visible object (added in _update_seen_wmes)
         - ^text-window (<tw> ^status "closed" ^speaker "none" ^text "none") on input-link
         """
         il = self.agent.GetInputLink()
@@ -324,6 +324,8 @@ class SoarSMLManager:
                 ev_y = int(ev.get("y", 0))
                 ev_dx = int(ev.get("dx", 0))
                 ev_dy = int(ev.get("dy", 0))
+                # Older plugin versions don't send "reachable"; assume reachable.
+                ev_reachable = "false" if ev.get("reachable", True) is False else "true"
                 ev_class, ev_short_name = parse_event_name(ev_name)
                 if ev_class == UNKNOWN_CLASS and ev_name not in self._warned_unknown_names:
                     self._warned_unknown_names.add(ev_name)
@@ -352,7 +354,8 @@ class SoarSMLManager:
                     "x": ev_x,
                     "y": ev_y,
                     "dx": ev_dx,
-                    "dy": ev_dy
+                    "dy": ev_dy,
+                    "reachable": ev_reachable
                 }
                 sanitized_events.append(ev_record)
                 ev_key = f"{ev_id_val}:{ev_name}"
@@ -387,7 +390,9 @@ class SoarSMLManager:
     def _update_seen_wmes(self, visible: Dict[str, Dict[str, Any]]) -> None:
         """
         Keeps one (<il> ^seen <k>) per currently visible object:
-            (<k> ^class chest ^name A ^full-name |chest A| ^id 1 ^x ^y ^dx ^dy)
+            (<k> ^class chest ^name A ^full-name |chest A| ^id 1 ^x ^y ^dx ^dy ^reachable true)
+        ^reachable false means the object is in view but the player can't currently get to it
+        (e.g. a switch seen through a closed door).
         An object that stays in view keeps the same <k>, with only its coordinates updated, so rules
         matching it don't retract and re-fire every step. <k> is removed when the object leaves view.
         """
@@ -410,11 +415,14 @@ class SoarSMLManager:
                         attr: self.agent.CreateIntWME(seen_id, attr, rec[attr])
                         for attr in ("x", "y", "dx", "dy")
                     },
+                    "reachable": self.agent.CreateStringWME(seen_id, "reachable", rec["reachable"]),
                 }
             else:
                 for attr in ("x", "y", "dx", "dy"):
                     if entry[attr].GetValue() != rec[attr]:
                         self.agent.Update(entry[attr], rec[attr])
+                if entry["reachable"].GetValue() != rec["reachable"]:
+                    self.agent.Update(entry["reachable"], rec["reachable"])
 
     def _update_health_wmes(self, health_dict: Dict[str, Any]) -> None:
         """

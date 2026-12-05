@@ -71,7 +71,7 @@ This project integrates an **RPG Maker MZ/MV** game engine with the **Soar Cogni
 
   | Class | Editor name | `^class` | `^name` |
   |---|---|---|---|
-  | chest | `chest` (chests are not differentiated by id) | `chest` | `chest` |
+  | chest | `chest` or `chest A` (the agent's chest goal accepts any chest) | `chest` | `chest` / `A` |
   | door | `door Red` | `door` | `Red` |
   | switch | `switch Red` | `switch` | `Red` |
   | potion | `potion 1` | `potion` | `1` |
@@ -85,11 +85,12 @@ This project integrates an **RPG Maker MZ/MV** game engine with the **Soar Cogni
 - **Health (`io.input-link ^health`)**: `(<h> ^hp <int> ^max-hp <int>)` for the party leader, sent by `SoarLink.js` with each `grid_update` (a change in HP triggers an update). Created on the first update that carries health.
 - **Visible Objects (`io.input-link ^seen`)** — the primary object representation for agent logic:
   - One `^seen <k>` per **currently visible** interactive event:
-    `(<k> ^class chest ^name chest ^full-name chest ^id 1 ^x 5 ^y 2 ^dx 2 ^dy 0)`
+    `(<k> ^class chest ^name chest ^full-name chest ^id 1 ^x 5 ^y 2 ^dx 2 ^dy 0 ^reachable true)`
     - `^class`, `^name`, `^full-name` — parsed from the event name (see table above).
     - `^id <int>` — RPG Maker event ID (use with `^x`/`^y` to tell apart several chests in view).
     - `^x <int>` / `^y <int>` — absolute map coordinates (same frame as `my-location`).
     - `^dx <int>` / `^dy <int>` — offset from the player (changes as the player moves).
+    - `^reachable <"true" | "false">` — whether the player can currently get to the object (its tile, or a neighbouring tile it can be walked into from, is reachable). `false` for e.g. a switch seen through a closed door. Updated in place while the object stays in view.
   - While an object stays in view, `<k>` keeps the **same identifier**; only its coordinates are updated. This prevents rules matching it from retracting and re-firing every step.
   - `<k>` is removed when the object leaves view. Agents that need to remember an object must **copy its values** into their own state (e.g. `^known-objects`) rather than keep a pointer to `<k>`.
 - **Legacy Visible Events (`io.input-link ^event`)** — retained for older agents:
@@ -127,10 +128,11 @@ This project integrates an **RPG Maker MZ/MV** game engine with the **Soar Cogni
 - **Bookkeeping operators** (`init-context`, `mark-visited`, `update-map`, `set-current-goal`, `record-seen`) are proposed on the top state with `+ > =`, so they always interrupt goal operators and are indifferent to each other.
 - **Goal operators** (`search-for-objective`, `achieve-objective`) are proposed with `+ =` and implemented in substates (operator no-change), e.g. `move-to-frontier` under `search-for-objective` and `complete-objective` under `achieve-objective`.
 - **Goal**: `set-current-goal` (o-supported) creates `(<ts> ^current-goal <g>)` `(<g> ^objective search ^success false ^target <t>)` `(<t> ^class chest ^name chest)`.
-- **Object memory**: `record-seen` copies each visible `^seen` object's `^class ^name ^x ^y` into `(<ts> ^known-objects <k>)`, skipping objects already known or completed at that location.
+- **Object memory**: `record-seen` copies each visible `^seen` object's `^class ^name ^x ^y ^reachable` into `(<ts> ^known-objects <k>)`, skipping objects already known or completed at that location. `update-reachable` refreshes `^reachable` whenever the object is seen again with a different value; out of view the last value is kept. Objects with `^reachable false` never satisfy a goal (and blocked monsters aren't fought), so the agent doesn't head for something it can see but can't get to.
 - **Flow**: with no matching known object → `search-for-objective` explores the frontier (only `passable` cells). Once a matching object is known → `achieve-objective` issues `move-to` its location. Touching it erases it; standing on its tile → `complete-objective` moves it to `^completed-objects` and removes `^current-goal`.
 - **Goal stack**: interrupting goals keep the goal they replace in `^resume`; `complete-objective` restores it (otherwise `set-current-goal` sets a new chest goal). `^pending-goal` lists the whole chain so interrupts don't re-fire.
-  - **Door → switch**: seeing `door <n>` → find and press `switch <n>`.
+  - **Door → switch**: seeing `door <n>` → find and press `switch <n>`. Pressing it puts door `<n>`'s tile back on the frontier, so the agent returns to look through the opened door.
+  - **Promote / drop**: goals are stacked in the order doors are seen, not the order they can be opened. When nothing reachable satisfies the current goal but a goal further down the stack has a known, reachable target, `promote-goal` puts it on top (e.g. press switch C now, even though switch B was asked for last). A goal whose target was already completed this way is skipped by `drop-completed-goal` when it comes back round.
   - **Low health → potion**: `^hp` < 50 → find any potion (`^name any`).
   - **Blocked → monster**: a monster is known, no frontier is left, the goal can't be reached, and `^hp` > 50 → fight it. If `^hp` ≤ 50 in that situation → potion first.
   - **Death**: `^hp` ≤ 0 → a `died` event is recorded.

@@ -270,7 +270,9 @@ class SoarBridgeServer:
                 # Log Input Action with [IMPORTANT] tag if seeing an event for the first time or losing sight of a previously seen event
                 important_prefix = "[IMPORTANT] " if is_important else ""
                 visible_names = [
-                    f"{e['class']}:'{e['name']}'@({e['x']},{e['y']})" for e in self.sml_manager.current_events
+                    f"{e['class']}:'{e['name']}'@({e['x']},{e['y']})"
+                    + ("[unreachable]" if e.get("reachable") == "false" else "")
+                    for e in self.sml_manager.current_events
                 ]
                 tw_state = self.sml_manager.current_text_window
                 tw_summary = f"open('{tw_state['speaker']}': '{tw_state['text']}')" if tw_state["status"] == "open" else "closed"
