@@ -44,7 +44,8 @@
  *
  * Perception Data (Radius 2 / 5x5):
  * - Extracted centered around the active character ($gamePlayer).
- * - Cells from dx, dy in [-2, 2] evaluated for passable / impassable status.
+ * - Cells from dx, dy in [-2, 2] evaluated as passable / unreachable / impassable
+ *   (unreachable = walkable tile the player can't currently get to from where they stand).
  * - Visible interactive events within the 5x5 grid (id, name, note, x, y, dx, dy).
  * - Text window state (open/closed, speaker name, displayed text).
  * - Sent to Python SML to populate Soar's input-link.
@@ -281,6 +282,66 @@ if (window._SoarLinkLoaded) {
                 return true;
             }
 
+            // Can the player step from (x, y) in direction d? Mirrors Game_CharacterBase.canPass()
+            // but ignores through / debug-through (holding Ctrl in playtest), so reachability
+            // reflects the real map rather than the debug walk-through-walls mode.
+            canPlayerStep(x, y, d) {
+                const map = window.$gameMap;
+                const player = window.$gamePlayer;
+                const x2 = map.roundXWithDirection(x, d);
+                const y2 = map.roundYWithDirection(y, d);
+                return (
+                    map.isValid(x2, y2) &&
+                    player.isMapPassable(x, y, d) &&
+                    !player.isCollidedWithCharacters(x2, y2)
+                );
+            }
+
+            // Everything that can change reachability without the map changing: player position
+            // and each event's position, page, priority, through flag, and erased state.
+            _reachabilitySignature() {
+                const map = window.$gameMap;
+                const player = window.$gamePlayer;
+                const evSig = map.events().map(e =>
+                    `${e.eventId()}:${e.x},${e.y},${e._pageIndex},${e.isNormalPriority() ? 1 : 0},${e.isThrough() ? 1 : 0},${e._erased ? 1 : 0}`
+                ).join("|");
+                return `${map.mapId()}#${player.x},${player.y}#${evSig}`;
+            }
+
+            // Flood-fills the whole map from the player's tile. The whole map (not just the
+            // perception window) is searched, because a cell in the window may only be reachable
+            // by a path that leaves the window. Cached until _reachabilitySignature() changes.
+            getReachableTiles() {
+                const map = window.$gameMap;
+                const player = window.$gamePlayer;
+                const sig = this._reachabilitySignature();
+                if (this._reachableCache && this._reachableCache.sig === sig) {
+                    return this._reachableCache.tiles;
+                }
+
+                const width = map.width();
+                const key = (x, y) => y * width + x;
+                const tiles = new Set([key(player.x, player.y)]);
+                const queue = [[player.x, player.y]];
+                for (let i = 0; i < queue.length; i++) {
+                    const [x, y] = queue[i];
+                    for (const d of [2, 4, 6, 8]) {
+                        if (!this.canPlayerStep(x, y, d)) continue;
+                        const nx = map.roundXWithDirection(x, d);
+                        const ny = map.roundYWithDirection(y, d);
+                        const k = key(nx, ny);
+                        if (!tiles.has(k)) {
+                            tiles.add(k);
+                            queue.push([nx, ny]);
+                        }
+                    }
+                }
+
+                const result = { has: (x, y) => tiles.has(key(x, y)) };
+                this._reachableCache = { sig: sig, tiles: result };
+                return result;
+            }
+
             isEventInteractive(event) {
                 if (!event || event._erased || event._pageIndex < 0) {
                     return false;
@@ -292,6 +353,19 @@ if (window._SoarLinkLoaded) {
                 const list = typeof event.list === "function" ? event.list() : null;
                 // In RPG Maker, an empty event page still has a single end-of-list command {code: 0}
                 return Array.isArray(list) && list.length > 1;
+            }
+
+            // Should the agent perceive this event? Interactive events, plus events that block
+            // movement even when their active page has no commands (e.g. a closed door, whose
+            // "open" page only activates once its switch is pressed).
+            isEventPerceivable(event) {
+                if (!event || event._erased || event._pageIndex < 0) {
+                    return false;
+                }
+                if (event.isNormalPriority() && !event.isThrough()) {
+                    return true;
+                }
+                return this.isEventInteractive(event);
             }
 
             getVisibleInteractiveEvents(radius = this.radius) {
@@ -313,7 +387,7 @@ if (window._SoarLinkLoaded) {
 
                         const eventsAtTile = window.$gameMap.eventsXy(tx, ty);
                         for (const ev of eventsAtTile) {
-                            if (this.isEventInteractive(ev)) {
+                            if (this.isEventPerceivable(ev)) {
                                 const dataEv = typeof ev.event === "function" ? ev.event() : null;
                                 visibleEvents.push({
                                     id: ev.eventId(),
@@ -372,13 +446,24 @@ if (window._SoarLinkLoaded) {
                 const centerX = window.$gamePlayer.x;
                 const centerY = window.$gamePlayer.y;
                 const grid = {};
+                const reachable = this.getReachableTiles();
 
                 for (let dy = -radius; dy <= radius; dy++) {
                     for (let dx = -radius; dx <= radius; dx++) {
                         const tx = window.$gameMap.roundX(centerX + dx);
                         const ty = window.$gameMap.roundY(centerY + dy);
-                        const passable = this.isTilePassable(tx, ty);
-                        grid[`${dx},${dy}`] = passable ? "passable" : "impassable";
+                        // passable    - the player can walk here from where they stand
+                        // unreachable - walkable tile, but cut off (behind a wall, closed door, ...)
+                        // impassable  - wall, off-map, or blocked by an event
+                        let content;
+                        if (!this.isTilePassable(tx, ty)) {
+                            content = "impassable";
+                        } else if (reachable.has(tx, ty) || (dx === 0 && dy === 0)) {
+                            content = "passable";
+                        } else {
+                            content = "unreachable";
+                        }
+                        grid[`${dx},${dy}`] = content;
                     }
                 }
 
@@ -389,13 +474,19 @@ if (window._SoarLinkLoaded) {
                     (window.$gameTemp && typeof window.$gameTemp.isDestinationValid === "function" && window.$gameTemp.isDestinationValid())
                 );
 
+                // Party leader's health (monsters damage it, potions restore it)
+                const leader = (window.$gameParty && typeof window.$gameParty.leader === "function")
+                    ? window.$gameParty.leader() : null;
+                const health = leader ? { hp: leader.hp, max_hp: leader.mhp } : null;
+
                 return {
                     radius: radius,
                     center: { x: centerX, y: centerY },
                     is_moving: isMoving,
                     grid: grid,
                     events: events,
-                    text_window: textWindow
+                    text_window: textWindow,
+                    health: health
                 };
             }
 
@@ -413,7 +504,11 @@ if (window._SoarLinkLoaded) {
                 const tw = gridData.text_window || { status: "closed", speaker: "", text: "" };
                 const twSig = `${tw.status}:${tw.speaker}:${tw.text}`;
                 const movingSig = gridData.is_moving ? "moving" : "stopped";
-                return `${gridData.center.x},${gridData.center.y}#${movingSig}#${evSig}#${twSig}`;
+                // Include the grid so a door opening (cells turning reachable) is sent even if the player hasn't moved.
+                const gridSig = Object.keys(gridData.grid || {}).sort().map(k => `${k}=${gridData.grid[k]}`).join(";");
+                // Include health so taking damage / drinking a potion is sent even if nothing else changed.
+                const hpSig = gridData.health ? `${gridData.health.hp}/${gridData.health.max_hp}` : "";
+                return `${gridData.center.x},${gridData.center.y}#${movingSig}#${evSig}#${twSig}#${gridSig}#${hpSig}`;
             }
 
             sendGridUpdate() {
@@ -703,6 +798,17 @@ if (window._SoarLinkLoaded) {
             Game_Player.prototype.increaseSteps = function() {
                 _Game_Player_increaseSteps.apply(this, arguments);
                 window.SoarLink.checkAndSendGridOnMove();
+            };
+
+            // RPG Maker's A* (findDirectionTo, used by move-to via setDestination) stops expanding
+            // paths after searchLimit() steps, 12 by default. Soar can target any reachable tile on the
+            // map, so a detour longer than 12 steps (around a long wall, out of a dead end) would leave
+            // the player stuck short of the target. No path can be longer than the number of tiles, so
+            // width * height guarantees any reachable target is found; the search never expands more
+            // than the reachable tiles, which is cheap on our small, fixed-size maps (17x13 = 221).
+            Game_Player.prototype.searchLimit = function() {
+                const map = window.$gameMap;
+                return map ? Math.max(12, map.width() * map.height()) : 12;
             };
         }
 

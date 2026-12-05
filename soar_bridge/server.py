@@ -233,15 +233,21 @@ class SoarBridgeServer:
             events_data = payload.get("events", [])
             text_window_data = payload.get("text_window", None)
             is_moving_data = payload.get("is_moving", False)
+            health_data = payload.get("health", None)
             try:
                 updated_cells = self.sml_manager.update_grid(
                     grid_data,
                     center_dict=center_info,
                     events_list=events_data,
                     text_window_dict=text_window_data,
-                    is_moving=is_moving_data
+                    is_moving=is_moving_data,
+                    health_dict=health_data
                 )
-                commands = self.sml_manager.get_pending_commands()
+                if self.sml_manager.output_capture_enabled:
+                    # Commands from this update's run were captured by the output callback.
+                    commands = self.sml_manager.drain_captured_commands()
+                else:
+                    commands = self.sml_manager.get_pending_commands()
                 transitions = self.sml_manager.last_event_transitions
                 first_time_seen = transitions.get("first_time_seen", [])
                 lost_sight = transitions.get("lost_sight", [])
@@ -263,7 +269,9 @@ class SoarBridgeServer:
 
                 # Log Input Action with [IMPORTANT] tag if seeing an event for the first time or losing sight of a previously seen event
                 important_prefix = "[IMPORTANT] " if is_important else ""
-                visible_names = [f"'{e['name']}'@({e['x']},{e['y']})" for e in self.sml_manager.current_events]
+                visible_names = [
+                    f"{e['class']}:'{e['name']}'@({e['x']},{e['y']})" for e in self.sml_manager.current_events
+                ]
                 tw_state = self.sml_manager.current_text_window
                 tw_summary = f"open('{tw_state['speaker']}': '{tw_state['text']}')" if tw_state["status"] == "open" else "closed"
 
@@ -271,6 +279,8 @@ class SoarBridgeServer:
                     f"{important_prefix}[INPUT] Step #{self.sml_manager.step_counter} | "
                     f"pos=({center_info.get('x')},{center_info.get('y')}) | "
                     f"is_moving={self.sml_manager.current_is_moving} | "
+                    + (f"hp={self.sml_manager.current_health['hp']}/{self.sml_manager.current_health['max_hp']} | "
+                       if self.sml_manager.current_health else "") +
                     f"visible_events={visible_names} | "
                     f"text_window={tw_summary}"
                 )
@@ -278,12 +288,12 @@ class SoarBridgeServer:
                 for ev in first_time_seen:
                     logger.info(
                         f"[IMPORTANT] [INPUT] Event seen for the FIRST TIME: "
-                        f"'{ev['name']}' (id={ev['id']}, note='{ev['note']}') at ({ev['x']}, {ev['y']})"
+                        f"'{ev['name']}' (class={ev['class']}, id={ev['id']}, note='{ev['note']}') at ({ev['x']}, {ev['y']})"
                     )
                 for ev in lost_sight:
                     logger.info(
                         f"[IMPORTANT] [INPUT] Lost sight of previously visible event: "
-                        f"'{ev['name']}' (id={ev['id']}) last seen at ({ev['x']}, {ev['y']})"
+                        f"'{ev['name']}' (class={ev['class']}, id={ev['id']}) last seen at ({ev['x']}, {ev['y']})"
                     )
 
                 # Process any Soar output-link commands (narrate, close-narration, or RPG Maker actions)
@@ -346,15 +356,27 @@ class SoarBridgeServer:
             if not self.sml_manager._is_initialized:
                 continue
             try:
-                commands = self.sml_manager.get_pending_commands()
+                if self.sml_manager.output_capture_enabled:
+                    # Debugger mode: commands were already collected inside the kernel's output
+                    # callback; reading them here makes no SML calls, so it can't collide with a
+                    # debugger-driven run.
+                    commands = self.sml_manager.drain_captured_commands()
+                else:
+                    commands = self.sml_manager.get_pending_commands()
                 if commands:
                     await self._handle_output_commands(commands, target_websocket=None)
             except Exception as e:
-                logger.debug(f"Error polling pending commands: {e}")
+                # WARNING, not DEBUG: a silent failure here leaves a command (e.g. ^narrate) unhandled
+                # and the agent waiting on it forever, with nothing in the log to show why.
+                logger.warning(f"Error polling pending commands: {e}", exc_info=True)
 
     async def start(self):
         logger.info("Initializing Soar Cognitive Architecture...")
         self.sml_manager.initialize()
+        if self.sml_manager.spawn_debugger or self.sml_manager.manual_step:
+            # The debugger can run the agent at any moment, so don't touch the output-link from
+            # this thread; collect commands in the kernel's after-output callback instead.
+            self.sml_manager.enable_output_capture()
 
         logger.info(f"Starting Soar WebSocket bridge on ws://{self.host}:{self.port}...")
         async with websockets.serve(self.client_handler, self.host, self.port):

@@ -20,6 +20,18 @@ BRIDGE_PORT = int(os.environ.get("SOAR_BRIDGE_PORT", "9009"))
 DEFAULT_AGENT_NAME = "SoarRPGAgent"
 DEFAULT_SOAR_AGENT_FILE = str(PROJECT_ROOT / "soar_agents" / "grid_monitor.soar")
 
+# Maximum Soar decision cycles run per grid_update (stops early once an output-link command
+# appears). RPG Maker only sends updates when something changes, so if the agent needs more
+# cycles than this to produce its next command while the player is standing still, it stalls
+# until the next update. 15 matches Soar's own default max-nil-output-cycles.
+MAX_DECISION_CYCLES_PER_UPDATE = 15
+
+# Object types the agent recognises in RPG Maker event names ("<type> <id>", e.g. "chest A").
+# Events whose name doesn't start with one of these get ^class unknown on the input-link.
+EVENT_CLASSES = ("chest", "door", "switch", "potion", "monster")
+# Types whose events are named by type alone (e.g. every chest is just "chest"); they get ^name <type>.
+UNNAMED_EVENT_CLASSES = ("chest",)
+
 # Bridge & Narrative Log Directories and Startup-Timestamped Bridge Log File
 STARTUP_TIMESTAMP = time.strftime("%Y%m%d_%H%M%S")
 BRIDGE_LOGS_DIR = PROJECT_ROOT / "logs" / "bridge_logs"

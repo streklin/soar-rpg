@@ -136,11 +136,31 @@ sp {top-state*propose*mark-visited
     (write (crlf) |>>> [SOAR AGENT] PROPOSE MARK-VISITED <<<| (crlf))
 }
 
+### Also propose when the current tile is already visited (e.g. marked as a neighbour of an
+### earlier tile) but one of its adjacent passable tiles isn't yet; otherwise entering a tile
+### that was pre-marked as a neighbour would never mark its own neighbours.
+sp {top-state*propose*mark-visited*adjacent
+    (state <s> ^io.input-link <li> ^name soar-agent)
+    (<li> ^my-location <loc>)
+    (<loc> ^<< north south east west >> <cell>)
+    (<cell> ^x <x>
+            ^y <y>
+            ^content passable)
+    -{(<s> ^visited <v>)
+     (<v> ^x <x> ^y <y>)}
+-->
+    (<s> ^operator <o> + > =)
+    (<o> ^name mark-visited)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE MARK-VISITED (adjacent) <<<| (crlf))
+}
+
 sp {top-state*apply*mark-visited
     (state <s> ^operator.name mark-visited
                 ^io.input-link <li>)
     (<li> ^my-location <loc>)
     (<loc> ^x <x> ^y <y>)
+    -{(<s> ^visited <v>)
+     (<v> ^x <x> ^y <y>)}
 -->
     (<s> ^visited <v>)
     (<v> ^x <x> ^y <y>)
@@ -162,3 +182,1199 @@ sp {top-state*apply*mark-visited*clean-frontier
     (write (crlf) |>>> [SOAR AGENT] Removed [| <x> |, | <y> |] from frontier <<<| (crlf))
 }
 
+######################################################################################
+# mark adjacent tiles as visited
+### When I enter a new tile, also mark each passable tile directly next to it
+### (north / south / east / west) as visited, and remove it from the frontier.
+### Unreachable and impassable neighbours are left alone.
+######################################################################################
+sp {top-state*apply*mark-visited*adjacent
+    (state <s>  ^operator.name mark-visited
+                ^io.input-link.my-location <loc>)
+    (<loc>  ^<< north south east west >> <cell>)
+    (<cell> ^x <x>
+            ^y <y>
+            ^content passable)
+    -{(<s>  ^visited <v>)
+      (<v>  ^x <x> ^y <y>)}
+-->
+    (<s> ^visited <nv>)
+    (<nv> ^x <x> ^y <y>)
+    (write (crlf) |>>> [SOAR AGENT] APPLY MARK-VISITED adjacent [| <x> |, | <y> |] <<<| (crlf))
+}
+
+sp {top-state*apply*mark-visited*adjacent*clean-frontier
+    (state <s>  ^operator.name mark-visited
+                ^io.input-link.my-location <loc>
+                ^frontier <f>)
+    (<loc>  ^<< north south east west >> <cell>)
+    (<cell> ^x <x>
+            ^y <y>
+            ^content passable)
+    (<f>    ^x <x> ^y <y>)
+-->
+    (<s> ^frontier <f> -)
+    (write (crlf) |>>> [SOAR AGENT] Removed adjacent [| <x> |, | <y> |] from frontier <<<| (crlf))
+}
+
+######################################################################################
+# set the current goal
+### If
+###     I do not currently have a top-level goal
+### Then
+###     My goal is to find a treasure chest
+######################################################################################
+### This is an operator (not an elaboration) so ^current-goal is o-supported: it persists
+### until complete-objective removes it, instead of flip-flopping against its own negation.
+sp {top-state*propose*set-current-goal
+    (state <s>  ^superstate nil
+                ^name soar-agent)
+    -(<s> ^current-goal)
+-->
+    (<s>    ^operator <o> + > =)
+    (<o>    ^name set-current-goal)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE set-current-goal <<<| (crlf))
+}
+
+sp {top-state*apply*set-current-goal
+    (state <s>  ^operator.name set-current-goal)
+-->
+    (<s>    ^current-goal <g>)
+    (<g>    ^objective search
+            ^target <t>
+            ^success false)
+    (<t>    ^class chest
+            ^name chest)
+    (write (crlf) |>>> [SOAR AGENT] Set the primary goal to find-chest <<<| (crlf))
+}
+
+######################################################################################
+# goal stack
+### Goals that interrupt another goal keep it in ^resume, forming a chain
+### (e.g. potion -> switch A -> chest). ^pending-goal lists every goal in the chain, so the
+### interrupt rules below can check "am I already pursuing this?" against all of them,
+### not just the current one (otherwise two interrupts could keep replacing each other).
+######################################################################################
+sp {elaborate*pending-goal*current
+    (state <s>  ^superstate nil
+                ^current-goal <g>)
+-->
+    (<s>    ^pending-goal <g>)
+}
+
+sp {elaborate*pending-goal*resume
+    (state <s>  ^superstate nil
+                ^pending-goal.resume <r>)
+-->
+    (<s>    ^pending-goal <r>)
+}
+
+######################################################################################
+# press the right switch
+### If
+###     I see a door (door <n>)
+###     I am not already searching for its switch (switch <n>)
+###     I have not already pressed that switch
+### Then
+###     I should create a new goal to find the switch for this door.
+######################################################################################
+### Top state only: proposed in every state, it would be selected in substates where the
+### apply rule (which needs ^current-goal on the state) can't fire, and subgoal forever.
+sp {top-state*propose*set-switch-goal
+    (state <s>  ^superstate nil
+                ^current-goal <g>
+                ^io.input-link.seen <sn>)
+    (<sn>   ^class door
+            ^name <n>)
+    -{
+        (<s>    ^pending-goal.target <t>)
+        (<t>    ^class switch
+                ^name <n>)
+    }
+    -{
+        (<s>   ^completed-objects <d>)
+        (<d>   ^class switch
+               ^name <n>)
+    }
+-->
+    (<s>    ^operator <o> + > =)
+    (<o>    ^name set-switch-goal
+            ^switch-name <n>)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE searching for a new switch for the door <<<| (crlf))
+}
+
+sp {top-state*apply*set-switch-goal
+    (state <s>  ^operator <o>
+                ^current-goal <g>)
+    (<o> ^name set-switch-goal
+        ^switch-name <n>)
+-->
+    (<s>    ^current-goal <g> -)
+    (<s>    ^current-goal <ng>)
+    (<ng>    ^objective search
+            ^target <t>
+            ^success false
+            ^resume <g>)
+    (<t>    ^class switch
+            ^name <n>)
+    (write (crlf) |>>> [SOAR AGENT] APPLY searching for a new switch for the door <<<| (crlf))
+}
+
+### Narrative: discovering a door is an instant event rather than a goal, so record it
+### directly as a finished sub-context (start = end) for the narrative problem space.
+sp {top-state*apply*set-switch-goal*record-door
+    (state <s>  ^operator <o>
+                ^context <c>
+                ^epmem.present-id <id>)
+    (<o>    ^name set-switch-goal
+            ^switch-name <n>)
+-->
+    (<c>    ^sub-context <e>)
+    (<e>    ^goal discover-door
+            ^class door
+            ^name <n>
+            ^start <id>
+            ^end <id>)
+    (write (crlf) |>>> [SOAR AGENT] APPLY record door | <n> | event <<<| (crlf))
+}
+
+######################################################################################
+# drink a potion when health is low
+### If
+###     my health is below 50
+###     OR I'm blocked by a monster but not healthy enough to survive a fight (<= 50,
+###        monsters do 25-50 damage)
+###     I am not already looking for a potion
+### Then
+###     suspend my current goal and look for a potion (any potion will do).
+######################################################################################
+sp {top-state*propose*set-potion-goal*low-health
+    (state <s>  ^superstate nil
+                ^name soar-agent
+                ^current-goal <g>
+                ^io.input-link.health <h>)
+    (<h>    ^hp { <hp> < 50 > 0 }
+            ^max-hp <max>)
+    -{(<s> ^pending-goal.target.class potion)}
+-->
+    (<s>    ^operator <o> + > =)
+    (<o>    ^name set-potion-goal
+            ^hp <hp>
+            ^max-hp <max>)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE set-potion-goal (health | <hp> |/| <max> |) <<<| (crlf))
+}
+
+sp {top-state*propose*set-potion-goal*before-fight
+    (state <s>  ^superstate nil
+                ^name soar-agent
+                ^current-goal <g>
+                ^io.input-link.health <h>
+                ^known-objects.class monster)
+    (<h>    ^hp { <hp> <= 50 > 0 }
+            ^max-hp <max>)
+    -(<s>   ^frontier)
+    -(<s>   ^needs-map-update true)
+    -{(<s>  ^known-objects <k>)
+      (<k>  ^matches-target true)}
+    -{(<s> ^pending-goal.target.class potion)}
+-->
+    (<s>    ^operator <o> + > =)
+    (<o>    ^name set-potion-goal
+            ^hp <hp>
+            ^max-hp <max>)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE set-potion-goal (blocked, too weak to fight: | <hp> |/| <max> |) <<<| (crlf))
+}
+
+sp {top-state*apply*set-potion-goal
+    (state <s>  ^operator <o>
+                ^current-goal <g>)
+    (<o>    ^name set-potion-goal)
+-->
+    (<s>    ^current-goal <g> -)
+    (<s>    ^current-goal <ng>)
+    (<ng>   ^objective search
+            ^target <t>
+            ^success false
+            ^resume <g>)
+    (<t>    ^class potion
+            ^name any)
+    (write (crlf) |>>> [SOAR AGENT] APPLY searching for a potion <<<| (crlf))
+}
+
+### Narrative: noticing low health is an instant event (like discovering a door).
+sp {top-state*apply*set-potion-goal*record-low-health
+    (state <s>  ^operator <o>
+                ^context <c>
+                ^epmem.present-id <id>)
+    (<o>    ^name set-potion-goal
+            ^hp <hp>
+            ^max-hp <max>)
+-->
+    (<c>    ^sub-context <e>)
+    (<e>    ^goal low-health
+            ^class potion
+            ^name any
+            ^hp <hp>
+            ^max-hp <max>
+            ^start <id>
+            ^end <id>)
+}
+
+######################################################################################
+# fight a monster that is blocking the way
+### Monsters block movement, so the area behind one is unreachable and never joins the
+### frontier. When there is nothing left to explore and my goal can't be reached, a
+### monster I know about is treated as what's blocking me.
+### If
+###     I know of a monster
+###     there's no frontier left (and the map is up to date)
+###     no known object satisfies my current goal
+###     my health is above 50 (so the worst hit, 50 damage, can't kill me)
+###     I'm not already fighting a monster
+### Then
+###     suspend my current goal and go and fight the monster.
+######################################################################################
+sp {top-state*propose*set-monster-goal
+    (state <s>  ^superstate nil
+                ^name soar-agent
+                ^current-goal <g>
+                ^io.input-link.health.hp > 50
+                ^known-objects <m>)
+    (<m>    ^class monster
+            ^name <n>)
+    -(<s>   ^frontier)
+    -(<s>   ^needs-map-update true)
+    -{(<s>  ^known-objects <k>)
+      (<k>  ^matches-target true)}
+    -{(<s> ^pending-goal.target.class monster)}
+-->
+    (<s>    ^operator <o> + > =)
+    (<o>    ^name set-monster-goal
+            ^monster-name <n>)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE set-monster-goal | <n> | (blocked, nothing left to explore) <<<| (crlf))
+}
+
+sp {top-state*apply*set-monster-goal
+    (state <s>  ^operator <o>
+                ^current-goal <g>)
+    (<o>    ^name set-monster-goal
+            ^monster-name <n>)
+-->
+    (<s>    ^current-goal <g> -)
+    (<s>    ^current-goal <ng>)
+    (<ng>   ^objective defeat
+            ^target <t>
+            ^success false
+            ^resume <g>)
+    (<t>    ^class monster
+            ^name <n>)
+    (write (crlf) |>>> [SOAR AGENT] APPLY going to fight monster | <n> | <<<| (crlf))
+}
+
+### Narrative: realising a monster is in the way is an instant event.
+sp {top-state*apply*set-monster-goal*record-blocked
+    (state <s>  ^operator <o>
+                ^context <c>
+                ^epmem.present-id <id>)
+    (<o>    ^name set-monster-goal
+            ^monster-name <n>)
+-->
+    (<c>    ^sub-context <e>)
+    (<e>    ^goal blocked-by-monster
+            ^class monster
+            ^name <n>
+            ^start <id>
+            ^end <id>)
+}
+
+######################################################################################
+# death
+### If my health reaches 0 the game is lost. Record it once for the narrative.
+######################################################################################
+sp {top-state*propose*record-death
+    (state <s>  ^superstate nil
+                ^name soar-agent
+                ^io.input-link.health.hp <= 0)
+    -(<s>   ^dead true)
+-->
+    (<s>    ^operator <o> + > =)
+    (<o>    ^name record-death)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE record-death <<<| (crlf))
+}
+
+sp {top-state*apply*record-death
+    (state <s>  ^operator.name record-death
+                ^context <c>
+                ^epmem.present-id <id>)
+-->
+    (<s>    ^dead true)
+    (<c>    ^sub-context <e>)
+    (<e>    ^goal died
+            ^class agent
+            ^name agent
+            ^start <id>
+            ^end <id>)
+    (write (crlf) |>>> [SOAR AGENT] APPLY record-death: I have been defeated <<<| (crlf))
+}
+
+######################################################################################
+# track objects of interest in the world.
+### ^seen on the input-link only exists while the object is in view, so copy its
+### class / name / location into ^known-objects rather than pointing at the input-link
+### identifier (which loses its ^x ^y once the object leaves view).
+### Objects already known, or already completed, at that location are not re-recorded.
+######################################################################################
+### Bookkeeping: proposed on the top state only, with + > = so it interrupts goal
+### operators (which are + =) and stays indifferent to the other bookkeeping operators.
+### Waits for init-context (^name soar-agent) like the other bookkeeping operators;
+### otherwise an object in view at startup ties with init-context and the agent never starts.
+sp {top-state*propose*record-seen
+    (state <s>  ^superstate nil
+                ^name soar-agent
+                ^io.input-link.seen <obj>
+                ^top-state <ts>)
+    (<obj>  ^class <c>
+            ^name <n>
+            ^x <x>
+            ^y <y>)
+    -{(<ts>  ^known-objects <k>)
+      (<k>   ^class <c> ^x <x> ^y <y>)}
+    -{(<ts>  ^completed-objects <d>)
+      (<d>   ^class <c> ^x <x> ^y <y>)}
+-->
+    (<s>    ^operator <o> + > =)
+    (<o>    ^name record-seen
+            ^class <c>
+            ^obj-name <n>
+            ^x <x>
+            ^y <y>)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE seen object | <c> | | <n> | at [| <x> |, | <y> |] <<<| (crlf))
+}
+
+sp {top-state*apply*record-seen
+    (state <s>  ^top-state <ts>
+                ^operator <o>)
+    (<o>    ^name record-seen
+            ^class <c>
+            ^obj-name <n>
+            ^x <x>
+            ^y <y>)
+-->
+    (<ts>   ^known-objects <k>)
+    (<k>    ^class <c>
+            ^name <n>
+            ^x <x>
+            ^y <y>)
+    (write (crlf) |>>> [SOAR AGENT] APPLY seen object | <c> | | <n> | at [| <x> |, | <y> |] <<<| (crlf))
+}
+
+######################################################################################
+# fetch / activate the current objective
+### If
+###     I know the location of my current objective.
+### Then
+###     I should head towards it.
+######################################################################################
+### Goal operators are proposed on the top state only. If they're proposed in every state,
+### each operator no-change substate (e.g. under move-to-frontier while waiting to move)
+### re-proposes them, and the goal stack grows until Soar's depth limit.
+######################################################################################
+# which known objects satisfy the current goal?
+### A goal's target is (^class <c> ^name <n>). ^name any matches every object of that
+### class (used for potions and monsters, where any instance will do).
+######################################################################################
+sp {elaborate*known-object*matches-target*name
+    (state <s>  ^superstate nil
+                ^current-goal.target <t>
+                ^known-objects <obj>)
+    (<t>    ^class <c>
+            ^name <n>)
+    (<obj>  ^class <c>
+            ^name <n>)
+-->
+    (<obj>  ^matches-target true)
+}
+
+sp {elaborate*known-object*matches-target*any
+    (state <s>  ^superstate nil
+                ^current-goal.target <t>
+                ^known-objects <obj>)
+    (<t>    ^class <c>
+            ^name any)
+    (<obj>  ^class <c>)
+-->
+    (<obj>  ^matches-target true)
+}
+
+sp {top-state*propose*achieve-objective
+    (state <s>  ^superstate nil
+                ^current-goal <g>
+                ^top-state <ts>)
+    (<ts>   ^known-objects <obj>)
+    (<obj>  ^matches-target true
+            ^class <c>
+            ^name <n>
+            ^x <x>
+            ^y <y>)
+-->
+    (<s> ^operator <o> + =)
+    (<o>    ^name achieve-objective
+            ^obj <obj>
+            ^goal true
+            ^target-class <c>
+            ^target-name <n>)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE achieve-objective <<<| (crlf))
+}
+
+### Not when already standing on the objective: achieve-objective is re-applied each time it
+### is reselected after a bookkeeping interrupt (e.g. mark-visited on arrival). A move-to to the
+### agent's own tile ends the bridge's cycle budget before complete-objective can run, and RPG
+### Maker doesn't move (so sends no further update), which stalls the agent.
+### Only while stopped: achieve-objective is reselected after every bookkeeping interrupt
+### (e.g. mark-visited on each step), and re-sending the same move-to while already walking
+### both spams RPG Maker and uses up the bridge's per-update cycle budget, which delays the
+### segment bookkeeping in the substate (e.g. the potion segment's starting health).
+sp {top-state*apply*achieve-objective
+    (state <s>  ^top-state <ts>
+                ^top-state.io.output-link <ol>
+                ^top-state.io.input-link.my-location <loc>
+                ^top-state.io.input-link.is-moving false
+                ^operator <o>)
+    (<o>    ^name achieve-objective
+            ^obj <obj>)
+    (<obj>   ^x <x> ^y <y>)
+    -{(<loc> ^x <x>
+             ^y <y>)}
+-->
+    (<ol> ^move-to <m>)
+    (<m> ^x <x> ^y <y>)
+    (write (crlf) |>>> [SOAR AGENT] APPLY MOVE TO: [| <x> |, | <y> |] from frontier <<<| (crlf)) 
+}
+
+######################################################################################
+# step onto the objective once it has been touched
+### Objectives (chests, switches) block movement until the agent touches them, which
+### erases them from the map. RPG Maker stops the player next to the object and clears
+### the move-to destination after the touch, so the original move-to never lands on it.
+### If
+###     I am achieving an objective
+###     I have stopped, but not on the objective's tile
+###     the objective's tile is now passable (it has been touched and erased)
+### Then
+###     move onto the objective's tile (complete-objective then fires)
+######################################################################################
+sp {achieve-objective*propose*step-onto-objective
+    (state <s>  ^superstate.operator <so>
+                ^top-state.io.input-link <il>)
+    (<so>   ^name achieve-objective
+            ^obj <obj>)
+    (<obj>  ^x <x>
+            ^y <y>)
+    (<il>   ^is-moving false
+            ^my-location <loc>
+            ^<cell-attr> <cell>)
+    (<cell> ^x <x>
+            ^y <y>
+            ^content passable)
+    -{(<loc> ^x <x>
+             ^y <y>)}
+-->
+    (<s>    ^operator <o> + =)
+    (<o>    ^name step-onto-objective
+            ^x <x>
+            ^y <y>)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE step-onto-objective [| <x> |, | <y> |] <<<| (crlf))
+}
+
+sp {achieve-objective*apply*step-onto-objective
+    (state <s>  ^operator <o>
+                ^top-state.io.output-link <ol>)
+    (<o>    ^name step-onto-objective
+            ^x <x>
+            ^y <y>)
+-->
+    (<ol>   ^move-to <m>)
+    (<m>    ^x <x>
+            ^y <y>)
+    (write (crlf) |>>> [SOAR AGENT] APPLY step-onto-objective MOVE TO: [| <x> |, | <y> |] <<<| (crlf))
+}
+
+######################################################################################
+# clear objective from memory if reached
+### If
+###     we are achieving an objective
+###     we have reached that objective
+### Then
+###     clear the objective from known objects
+######################################################################################
+sp {achieve-objective*propose*complete-objective
+    (state <s>  ^superstate.operator <so>
+                ^top-state.io.input-link.my-location <loc>)
+    (<loc>  ^x <x>
+            ^y <y>)
+    (<so>   ^name achieve-objective
+            ^obj <obj>)
+    (<obj>  ^x <x>
+            ^y <y>)
+-->
+    (<s>    ^operator <o> + >)
+    (<o>    ^name complete-objective
+            ^obj <obj>)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE complete-objective <<<| (crlf))
+}
+
+### Moves the object from ^known-objects to ^completed-objects (so record-seen doesn't
+### re-record it while it's still in view) and clears the goal so a new one is set.
+sp {achieve-objective*apply*complete-objective
+    (state <s>  ^operator <o>
+                ^top-state <ts>)
+    (<o>    ^name complete-objective
+            ^obj <obj>)
+    (<obj>  ^class <c>
+            ^name <n>
+            ^x <x>
+            ^y <y>)
+    (<ts>   ^current-goal <g>)
+-->
+    (<ts>   ^known-objects <obj> -)
+    (<ts>   ^completed-objects <d>)
+    (<d>    ^class <c>
+            ^name <n>
+            ^x <x>
+            ^y <y>)
+    (<ts>   ^current-goal <g> -)
+    (write (crlf) |>>> [SOAR AGENT] APPLY complete-objective <<<| (crlf))
+}
+
+### Goal stack: goals that interrupt another goal (switch, potion, monster) keep it in ^resume.
+### When the interrupting goal is completed, the interrupted goal becomes current again
+### (fires alongside complete-objective, which removes the completed goal).
+sp {achieve-objective*apply*complete-objective*resume-goal
+    (state <s>  ^operator.name complete-objective
+                ^top-state <ts>)
+    (<ts>   ^current-goal <g>)
+    (<g>    ^resume <old>)
+-->
+    (<ts>   ^current-goal <old>)
+    (write (crlf) |>>> [SOAR AGENT] APPLY complete-objective: resuming previous goal <<<| (crlf))
+}
+
+### Narrative: mark the segment being tracked as successful (chest opened / switch pressed).
+### Separate rule so complete-objective still applies if no segment is open.
+sp {achieve-objective*apply*complete-objective*mark-success
+    (state <s>  ^operator.name complete-objective
+                ^top-state.context.current <cur>)
+-->
+    (<cur>  ^success true)
+}
+
+######################################################################################
+# search for the current object
+### If
+###     I have an objective
+###     I have not yet encountered the objective
+### Then
+###     I need to search for the objective
+######################################################################################
+sp {top-state*propose*search-for-objective
+    (state <s>  ^superstate nil
+                ^current-goal <g>
+                ^top-state <ts>)
+    (<g>    ^target <t>)
+    (<t>    ^class <c>
+            ^name <n>)
+    -{
+        (<ts>   ^known-objects <obj>)
+        (<obj>  ^matches-target true)
+    }
+-->
+    (<s>    ^operator <o> + =)
+    (<o>    ^name search-for-objective
+            ^goal true
+            ^target-class <c>
+            ^target-name <n>)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE search-for-objective <<<| (crlf))
+}
+
+######################################################################################
+# move to a point in the frontier
+### If:
+###     I am in the explore problem space
+###     I am standing on a visited tile
+###     I am not currently moving
+### Then:
+###     Choose a random cell on the frontier
+###     Move to it.
+######################################################################################
+sp {search-for-objective*propose*move-to-frontier
+    (state <s>  ^superstate.operator <so>
+                ^top-state <ts>)
+    (<ts>   ^io.input-link <il>
+            ^visited <v>
+            ^frontier <f>)
+    (<so> ^name search-for-objective)
+    (<il>   ^is-moving false
+            ^my-location <loc>)
+    (<loc>  ^x <lx> ^y <ly>)
+    (<v>    ^x <lx> ^y <ly>)
+    (<f>    ^x <x> ^y <y>)
+-->
+    (<s>    ^operator <o> + =)
+    (<o>    ^name move-to-frontier
+            ^x <x>
+            ^y <y>)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE MOVE TO FRONTIER <<<| (crlf))
+}
+
+sp {search-for-objective*apply*move-to-frontier
+    (state <s>  ^operator <o>
+                ^top-state.io.output-link <ol>)
+    (<o> ^name move-to-frontier ^x <x> ^y <y>)
+-->
+    (<ol> ^move-to <m>)
+    (<m> ^x <x> ^y <y>)
+    (write (crlf) |>>> [SOAR AGENT] APPLY MOVE TO: [| <x> |, | <y> |] from frontier <<<| (crlf))
+}
+
+######################################################################################
+# handle context changes (segments for the narrative)
+### Same pattern as v3: inside the substate of a goal operator (^goal true), open a
+### ^current segment when none is open, and close it (moving it to ^sub-context with an
+### ^end) when the goal changes. In v4 a segment is identified by the goal operator's name
+### AND its target, so "search for chest" and "search for switch A" are separate segments.
+######################################################################################
+sp {context*propose*open-current
+    (state <s>  ^superstate.operator <o1>
+                ^top-state.context <c>)
+    (<o1>   ^goal true
+            ^name <n>
+            ^target-class <tc>
+            ^target-name <tn>)
+    -(<c>   ^current)
+-->
+    (<s>    ^operator <o> + > =)
+    (<o>    ^name open-current
+            ^new-goal <n>
+            ^target-class <tc>
+            ^target-name <tn>)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE open-current | <n> | | <tc> | | <tn> | <<<| (crlf))
+}
+
+sp {context*apply*open-current
+    (state <s>  ^operator <o>
+                ^top-state.context <c>
+                ^epmem.present-id <id>)
+    (<o>    ^name open-current
+            ^new-goal <g>
+            ^target-class <tc>
+            ^target-name <tn>)
+-->
+    (<c>    ^current <cur>)
+    (<cur>  ^goal <g>
+            ^class <tc>
+            ^name <tn>
+            ^start <id>)
+    (write (crlf) |>>> [SOAR AGENT] APPLY open-current | <g> | | <tc> | | <tn> | <<<| (crlf))
+}
+
+### Close when the active goal (operator name + target) differs from the open segment.
+sp {context*propose*close-current*goal-changed
+    (state <s>  ^superstate.operator <o1>
+                ^top-state.context <c>)
+    (<o1>   ^goal true
+            ^name <n>
+            ^target-class <tc>
+            ^target-name <tn>)
+    (<c>    ^current <cur>)
+    -{(<cur> ^goal <n>
+             ^class <tc>
+             ^name <tn>)}
+-->
+    (<s>    ^operator <o> + > =)
+    (<o>    ^name close-current)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE close-current (goal changed to | <n> | | <tc> | | <tn> |) <<<| (crlf))
+}
+
+### Also close a successful segment, so e.g. opening a second chest right after the first
+### (same goal and target) starts a new segment instead of extending the finished one.
+sp {context*propose*close-current*succeeded
+    (state <s>  ^superstate.operator.goal true
+                ^top-state.context.current.success true)
+-->
+    (<s>    ^operator <o> + > =)
+    (<o>    ^name close-current)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE close-current (segment succeeded) <<<| (crlf))
+}
+
+sp {context*apply*close-current
+    (state <s>  ^operator.name close-current
+                ^epmem.present-id <id>
+                ^top-state.context <c>)
+    (<c> ^current <cur>)
+-->
+    (<c> ^current <cur> -)
+    (<cur> ^end <id>)
+    (<c> ^sub-context <cur>)
+    (write (crlf) |>>> [SOAR AGENT] APPLY close-current <<<| (crlf))
+}
+
+### An achieve-objective segment that ends without complete-objective (e.g. interrupted by a
+### door) is recorded as unsuccessful.
+sp {context*apply*close-current*mark-failure
+    (state <s>  ^operator.name close-current
+                ^top-state.context.current <cur>)
+    (<cur>  ^goal achieve-objective)
+    -(<cur> ^success)
+-->
+    (<cur>  ^success false)
+}
+
+### Record health at the start and end of each segment (used to narrate damage taken from a
+### monster and health restored by a potion). The start needs its own operator: an extra
+### apply rule on open-current can't see the new segment, because open-current's proposal
+### stops matching (and the operator is deselected) as soon as the segment exists.
+sp {context*propose*record-hp-start
+    (state <s>  ^superstate.operator.goal true
+                ^top-state.context.current <cur>
+                ^top-state.io.input-link.health.hp <hp>)
+    -(<cur> ^hp-start)
+-->
+    (<s>    ^operator <o> + > =)
+    (<o>    ^name record-hp-start
+            ^hp <hp>)
+}
+
+sp {context*apply*record-hp-start
+    (state <s>  ^operator <o>
+                ^top-state.context.current <cur>)
+    (<o>    ^name record-hp-start
+            ^hp <hp>)
+    -(<cur> ^hp-start)
+-->
+    (<cur>  ^hp-start <hp>)
+}
+
+sp {context*apply*close-current*record-hp
+    (state <s>  ^operator.name close-current
+                ^top-state.context.current <cur>
+                ^top-state.io.input-link.health.hp <hp>)
+    -(<cur> ^hp-end)
+-->
+    (<cur>  ^hp-end <hp>)
+}
+
+### Segment bookkeeping runs before the goal's own work in its substate. complete-objective
+### is + > (no =), so without this it would tie with open-current / close-current.
+sp {context*prefer*context-operators
+    (state <s>  ^operator <o1> +
+                ^operator <o2> +)
+    (<o1>   ^name << open-current close-current record-hp-start >>)
+    (<o2>   ^name << move-to-frontier step-onto-objective complete-objective >>)
+-->
+    (<s>    ^operator <o1> > <o2>)
+}
+
+######################################################################################
+######################################################################################
+# Narrative Problem Space
+######################################################################################
+######################################################################################
+
+### + > = (not + >) so it doesn't tie with bookkeeping operators (+ > =) that happen to be
+### proposed when the explain command arrives; it still beats the goal operators (+ =).
+sp {top-state*propose*narrative
+    (state <s>  ^superstate nil
+                ^io.input-link.command explain
+                ^name soar-agent)
+-->
+    (<s> ^operator <o> + > =)
+    (<o> ^name narrative)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE narritive Problem Space <<< | (crlf))
+}
+
+### The segment that was in progress when explain arrived would otherwise never be narrated.
+sp {narrate*propose*close-current
+    (state <s>  ^superstate.operator.name narrative
+                ^top-state.context.current)
+-->
+    (<s>    ^operator <o> + >)
+    (<o>    ^name close-current)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE close-current (narrating) <<<| (crlf))
+}
+
+sp {narrate*propose*generate-segment
+    (state <s>  ^superstate.operator.name narrative
+                ^top-state <ts>
+                ^top-state.io.output-link <ol>)
+    (<ts>   ^context <c>)
+    (<c> ^sub-context <sc>)
+    -(<ol> ^narrate)
+-->
+    (<s>    ^operator  <o> + =)
+    (<o>    ^name generate-segment
+            ^sub-context <sc>)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE generate-segment <<< | (crlf))
+}
+
+### Narrate segments in chronological order (SoarNarrateLLM expects them that way and uses
+### earlier segments as context). Without this the = preference picks them at random.
+sp {narrate*prefer*earliest-segment
+    (state <s>  ^operator <o1> +
+                ^operator <o2> +)
+    (<o1>   ^name generate-segment
+            ^sub-context.start <st1>)
+    (<o2>   ^name generate-segment
+            ^sub-context.start > <st1>)
+-->
+    (<s>    ^operator <o1> > <o2>)
+}
+
+### One apply rule per kind of event, translating v4's (goal, class) segments into the
+### same goal vocabulary v3 used. Every sub-context must match one of these, or
+### generate-segment can't apply and the narrative stalls.
+
+# searching for a chest
+sp {narrate*apply*generate-segment*achieve-find-chest
+    (state <s>  ^operator <o>
+                ^top-state.context <c>
+                ^top-state.io.output-link <ol>)
+    (<o>    ^name generate-segment
+            ^sub-context <sc>)
+    (<sc>   ^goal search-for-objective
+            ^class chest
+            ^start <start>
+            ^end <end>)
+-->
+    (<ol> ^narrate <n>)
+    (<n>    ^goal achieve-find-chest
+            ^start <start>
+            ^end <end>)
+    (<c> ^sub-context <sc> -)
+    (write (crlf) |>>> [SOAR AGENT] APPLY generate-segment [achieve-find-chest] <<< | (crlf))
+}
+
+# moving to and opening a chest
+sp {narrate*apply*generate-segment*achieve-open-chest
+    (state <s>  ^operator <o>
+                ^top-state.context <c>
+                ^top-state.io.output-link <ol>)
+    (<o>    ^name generate-segment
+            ^sub-context <sc>)
+    (<sc>   ^goal achieve-objective
+            ^class chest
+            ^start <start>
+            ^end <end>
+            ^success <success>)
+-->
+    (<ol> ^narrate <n>)
+    (<n>    ^goal achieve-open-chest
+            ^start <start>
+            ^end <end>
+            ^success <success>)
+    (<c> ^sub-context <sc> -)
+    (write (crlf) |>>> [SOAR AGENT] APPLY generate-segment [achieve-open-chest] <<< | (crlf))
+}
+
+# seeing a closed door (instant event that triggers the switch search)
+sp {narrate*apply*generate-segment*discover-door
+    (state <s>  ^operator <o>
+                ^top-state.context <c>
+                ^top-state.io.output-link <ol>)
+    (<o>    ^name generate-segment
+            ^sub-context <sc>)
+    (<sc>   ^goal discover-door
+            ^name <door>
+            ^start <start>
+            ^end <end>)
+-->
+    (<ol> ^narrate <n>)
+    (<n>    ^goal discover-door
+            ^door <door>
+            ^start <start>
+            ^end <end>)
+    (<c> ^sub-context <sc> -)
+    (write (crlf) |>>> [SOAR AGENT] APPLY generate-segment [discover-door | <door> |] <<< | (crlf))
+}
+
+# searching for the switch that opens a door
+sp {narrate*apply*generate-segment*achieve-find-switch
+    (state <s>  ^operator <o>
+                ^top-state.context <c>
+                ^top-state.io.output-link <ol>)
+    (<o>    ^name generate-segment
+            ^sub-context <sc>)
+    (<sc>   ^goal search-for-objective
+            ^class switch
+            ^name <switch>
+            ^start <start>
+            ^end <end>)
+-->
+    (<ol> ^narrate <n>)
+    (<n>    ^goal achieve-find-switch
+            ^switch <switch>
+            ^start <start>
+            ^end <end>)
+    (<c> ^sub-context <sc> -)
+    (write (crlf) |>>> [SOAR AGENT] APPLY generate-segment [achieve-find-switch | <switch> |] <<< | (crlf))
+}
+
+# moving to and pressing a switch
+sp {narrate*apply*generate-segment*achieve-press-switch
+    (state <s>  ^operator <o>
+                ^top-state.context <c>
+                ^top-state.io.output-link <ol>)
+    (<o>    ^name generate-segment
+            ^sub-context <sc>)
+    (<sc>   ^goal achieve-objective
+            ^class switch
+            ^name <switch>
+            ^start <start>
+            ^end <end>
+            ^success <success>)
+-->
+    (<ol> ^narrate <n>)
+    (<n>    ^goal achieve-press-switch
+            ^switch <switch>
+            ^start <start>
+            ^end <end>
+            ^success <success>)
+    (<c> ^sub-context <sc> -)
+    (write (crlf) |>>> [SOAR AGENT] APPLY generate-segment [achieve-press-switch | <switch> |] <<< | (crlf))
+}
+
+# noticing my health was low (instant event that triggers the potion search)
+sp {narrate*apply*generate-segment*low-health
+    (state <s>  ^operator <o>
+                ^top-state.context <c>
+                ^top-state.io.output-link <ol>)
+    (<o>    ^name generate-segment
+            ^sub-context <sc>)
+    (<sc>   ^goal low-health
+            ^hp <hp>
+            ^max-hp <max>
+            ^start <start>
+            ^end <end>)
+-->
+    (<ol> ^narrate <n>)
+    (<n>    ^goal low-health
+            ^hp <hp>
+            ^max-hp <max>
+            ^start <start>
+            ^end <end>)
+    (<c> ^sub-context <sc> -)
+    (write (crlf) |>>> [SOAR AGENT] APPLY generate-segment [low-health] <<< | (crlf))
+}
+
+# searching for a potion
+sp {narrate*apply*generate-segment*achieve-find-potion
+    (state <s>  ^operator <o>
+                ^top-state.context <c>
+                ^top-state.io.output-link <ol>)
+    (<o>    ^name generate-segment
+            ^sub-context <sc>)
+    (<sc>   ^goal search-for-objective
+            ^class potion
+            ^start <start>
+            ^end <end>)
+-->
+    (<ol> ^narrate <n>)
+    (<n>    ^goal achieve-find-potion
+            ^start <start>
+            ^end <end>)
+    (<c> ^sub-context <sc> -)
+    (write (crlf) |>>> [SOAR AGENT] APPLY generate-segment [achieve-find-potion] <<< | (crlf))
+}
+
+# moving to and drinking a potion (with how much health it restored, when known)
+sp {narrate*apply*generate-segment*achieve-drink-potion
+    (state <s>  ^operator <o>
+                ^top-state.context <c>
+                ^top-state.io.output-link <ol>)
+    (<o>    ^name generate-segment
+            ^sub-context <sc>)
+    (<sc>   ^goal achieve-objective
+            ^class potion
+            ^start <start>
+            ^end <end>
+            ^success <success>
+            ^hp-start <hs>
+            ^hp-end <he>)
+-->
+    (<ol> ^narrate <n>)
+    (<n>    ^goal achieve-drink-potion
+            ^start <start>
+            ^end <end>
+            ^success <success>
+            ^healed (- <he> <hs>)
+            ^hp-after <he>)
+    (<c> ^sub-context <sc> -)
+    (write (crlf) |>>> [SOAR AGENT] APPLY generate-segment [achieve-drink-potion] <<< | (crlf))
+}
+
+sp {narrate*apply*generate-segment*achieve-drink-potion*no-hp
+    (state <s>  ^operator <o>
+                ^top-state.context <c>
+                ^top-state.io.output-link <ol>)
+    (<o>    ^name generate-segment
+            ^sub-context <sc>)
+    (<sc>   ^goal achieve-objective
+            ^class potion
+            ^start <start>
+            ^end <end>
+            ^success <success>)
+    -{(<sc> ^hp-start)
+      (<sc> ^hp-end)}
+-->
+    (<ol> ^narrate <n>)
+    (<n>    ^goal achieve-drink-potion
+            ^start <start>
+            ^end <end>
+            ^success <success>)
+    (<c> ^sub-context <sc> -)
+    (write (crlf) |>>> [SOAR AGENT] APPLY generate-segment [achieve-drink-potion] <<< | (crlf))
+}
+
+# realising a monster was blocking my way (instant event that triggers the fight)
+sp {narrate*apply*generate-segment*blocked-by-monster
+    (state <s>  ^operator <o>
+                ^top-state.context <c>
+                ^top-state.io.output-link <ol>)
+    (<o>    ^name generate-segment
+            ^sub-context <sc>)
+    (<sc>   ^goal blocked-by-monster
+            ^name <monster>
+            ^start <start>
+            ^end <end>)
+-->
+    (<ol> ^narrate <n>)
+    (<n>    ^goal blocked-by-monster
+            ^monster <monster>
+            ^start <start>
+            ^end <end>)
+    (<c> ^sub-context <sc> -)
+    (write (crlf) |>>> [SOAR AGENT] APPLY generate-segment [blocked-by-monster | <monster> |] <<< | (crlf))
+}
+
+# searching for a monster (only if a monster goal outlives the monster being in view)
+sp {narrate*apply*generate-segment*achieve-find-monster
+    (state <s>  ^operator <o>
+                ^top-state.context <c>
+                ^top-state.io.output-link <ol>)
+    (<o>    ^name generate-segment
+            ^sub-context <sc>)
+    (<sc>   ^goal search-for-objective
+            ^class monster
+            ^name <monster>
+            ^start <start>
+            ^end <end>)
+-->
+    (<ol> ^narrate <n>)
+    (<n>    ^goal achieve-find-monster
+            ^monster <monster>
+            ^start <start>
+            ^end <end>)
+    (<c> ^sub-context <sc> -)
+    (write (crlf) |>>> [SOAR AGENT] APPLY generate-segment [achieve-find-monster | <monster> |] <<< | (crlf))
+}
+
+# going to and fighting a monster (with the damage taken, when known)
+sp {narrate*apply*generate-segment*achieve-defeat-monster
+    (state <s>  ^operator <o>
+                ^top-state.context <c>
+                ^top-state.io.output-link <ol>)
+    (<o>    ^name generate-segment
+            ^sub-context <sc>)
+    (<sc>   ^goal achieve-objective
+            ^class monster
+            ^name <monster>
+            ^start <start>
+            ^end <end>
+            ^success <success>
+            ^hp-start <hs>
+            ^hp-end <he>)
+-->
+    (<ol> ^narrate <n>)
+    (<n>    ^goal achieve-defeat-monster
+            ^monster <monster>
+            ^start <start>
+            ^end <end>
+            ^success <success>
+            ^damage (- <hs> <he>)
+            ^hp-after <he>)
+    (<c> ^sub-context <sc> -)
+    (write (crlf) |>>> [SOAR AGENT] APPLY generate-segment [achieve-defeat-monster | <monster> |] <<< | (crlf))
+}
+
+sp {narrate*apply*generate-segment*achieve-defeat-monster*no-hp
+    (state <s>  ^operator <o>
+                ^top-state.context <c>
+                ^top-state.io.output-link <ol>)
+    (<o>    ^name generate-segment
+            ^sub-context <sc>)
+    (<sc>   ^goal achieve-objective
+            ^class monster
+            ^name <monster>
+            ^start <start>
+            ^end <end>
+            ^success <success>)
+    -{(<sc> ^hp-start)
+      (<sc> ^hp-end)}
+-->
+    (<ol> ^narrate <n>)
+    (<n>    ^goal achieve-defeat-monster
+            ^monster <monster>
+            ^start <start>
+            ^end <end>
+            ^success <success>)
+    (<c> ^sub-context <sc> -)
+    (write (crlf) |>>> [SOAR AGENT] APPLY generate-segment [achieve-defeat-monster | <monster> |] <<< | (crlf))
+}
+
+# being defeated (game lost)
+sp {narrate*apply*generate-segment*died
+    (state <s>  ^operator <o>
+                ^top-state.context <c>
+                ^top-state.io.output-link <ol>)
+    (<o>    ^name generate-segment
+            ^sub-context <sc>)
+    (<sc>   ^goal died
+            ^start <start>
+            ^end <end>)
+-->
+    (<ol> ^narrate <n>)
+    (<n>    ^goal died
+            ^start <start>
+            ^end <end>)
+    (<c> ^sub-context <sc> -)
+    (write (crlf) |>>> [SOAR AGENT] APPLY generate-segment [died] <<< | (crlf))
+}
+
+
+
+### Only once: after the bridge marks ^close-narration complete, clean-completed-commands
+### removes it, so without the ^narration-closed marker this re-fires on every update (and
+### the bridge rebuilds and re-saves the narrative and log narration each time).
+sp {narrate*propose*close-narration
+    (state <s>  ^superstate.operator.name narrative
+                ^top-state.context <c>
+                ^top-state.io.output-link <ol>)
+    -(<c> ^sub-context)
+    -(<c> ^current)
+    -(<c> ^narration-closed true)
+    -(<ol> ^narrate)
+    -(<ol> ^close-narration)
+-->
+    (<s> ^operator <o> + >)
+    (<o> ^name close-narration)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE close-narration <<< | (crlf))
+}
+
+sp {narrate*apply*close-narration
+    (state <s>  ^operator.name close-narration
+                ^top-state.context <c>
+                ^top-state.io.output-link <ol>)
+-->
+    (<ol> ^close-narration <cn>)
+    (<c>  ^narration-closed true)
+    (write (crlf) |>>> [SOAR AGENT] APPLY close-narration <<< | (crlf))
+}

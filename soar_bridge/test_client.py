@@ -42,6 +42,7 @@ async def test_pipe():
                 grid_step_1[f"{dx},{dy}"] = "passable"
         grid_step_1["0,-1"] = "impassable"
         grid_step_1["1,0"] = "impassable"
+        grid_step_1["2,0"] = "unreachable"  # walkable, but cut off behind the wall at 1,0
 
         payload_step_1 = {
             "type": "grid_update",
@@ -53,7 +54,7 @@ async def test_pipe():
                 "events": [
                     {
                         "id": 1,
-                        "name": "GOAL A",
+                        "name": "chest",
                         "note": "TREASURE",
                         "x": 2,
                         "y": 2,
@@ -68,12 +69,18 @@ async def test_pipe():
                 }
             }
         }
-        print("[TestClient] Sending Radius-2 Grid Update with Visible Event ('GOAL A') and Text Window ('WATCHER': 'VICTORY')...")
+        print("[TestClient] Sending Radius-2 Grid Update with Visible Event ('chest') and Text Window ('WATCHER': 'VICTORY')...")
         await ws.send(json.dumps(payload_step_1))
         ack_1 = await ws.recv()
         ack_data = json.loads(ack_1)
         print(f"[TestClient] Grid ACK received: {ack_data['payload']['status']} (Step #{ack_data['payload']['step_id']}, Events: {ack_data['payload'].get('events_count')}, TextWindow: {ack_data['payload'].get('text_window')})")
         assert ack_data["payload"].get("events_count") == 1, "Expected 1 event in grid_ack"
+        first_seen = ack_data["payload"]["event_transitions"]["first_time_seen"]
+        assert first_seen and first_seen[0]["class"] == "chest", f"Expected class 'chest', got {first_seen}"
+        assert first_seen[0]["short_name"] == "chest", f"Expected name 'chest', got {first_seen}"
+        cells = ack_data["payload"]["cells"]
+        assert cells.get("2,0") == "unreachable", f"Expected cell 2,0 'unreachable', got {cells.get('2,0')}"
+        assert cells.get("1,0") == "impassable", f"Expected cell 1,0 'impassable', got {cells.get('1,0')}"
         assert ack_data["payload"]["text_window"]["status"] == "open", "Expected text_window status 'open'"
         assert ack_data["payload"]["text_window"]["text"] == "VICTORY", "Expected text_window text 'VICTORY'"
 

@@ -1,8 +1,12 @@
 import os
 import sys
+import queue
 import logging
 from typing import Optional, Dict, Any, List
-from soar_bridge.config import SOAR_BIN, SOAR_HOME, DEFAULT_AGENT_NAME, DEFAULT_SOAR_AGENT_FILE
+from soar_bridge.config import (
+    SOAR_BIN, SOAR_HOME, DEFAULT_AGENT_NAME, DEFAULT_SOAR_AGENT_FILE, MAX_DECISION_CYCLES_PER_UPDATE
+)
+from soar_bridge.event_names import parse_event_name, UNKNOWN_CLASS
 
 logger = logging.getLogger("SoarSMLManager")
 
@@ -56,6 +60,10 @@ class SoarSMLManager:
         # Interactive Events WME tracking
         self.events_present_wme = None
         self.event_wme_ids = []
+        # Currently visible objects as ^seen WMEs, keyed by "id:full-name". Unlike ^event, these keep
+        # the same identifier for as long as the object stays in view.
+        self.seen_wmes: Dict[str, Dict[str, Any]] = {}
+        self._warned_unknown_names = set()
         self.current_events = []
         self.seen_events_ever = {}        # Maps event_key -> event_dict (events seen at least once)
         self.previously_visible_events = {}  # Maps event_key -> event_dict (events visible on previous step)
@@ -76,9 +84,21 @@ class SoarSMLManager:
             "text": "none"
         }
 
+        # Health WME tracking (^health ^hp ^max-hp), created on the first update that includes health
+        self.health_id = None
+        self.hp_wme = None
+        self.max_hp_wme = None
+        self.current_health = None
+
         # Track already-processed output-link command timetag/identifiers so a command
         # with ^status complete is never executed more than once per output-link lifecycle
         self.processed_command_tags = set()
+
+        # Debugger mode: output-link commands are collected inside a kernel callback that fires after
+        # each output phase (while the kernel is paused), instead of being polled from the server's
+        # thread in the middle of a debugger-driven run. See enable_output_capture().
+        self._output_capture_cb_id = None
+        self._captured_commands: "queue.Queue[Dict[str, Any]]" = queue.Queue()
 
     def _setup_sml_environment(self) -> None:
         if not os.path.isdir(SOAR_BIN):
@@ -202,6 +222,7 @@ class SoarSMLManager:
         - Each cell connects to north, south, east, and west neighbors
         - Outer border edges link to a boundary cell with ^content impassable
         - ^interactive-events-present ("true" | "false") on input-link
+        - ^seen (<k> ^class ^name ^full-name ^id ^x ^y ^dx ^dy) per visible object (added in _update_seen_wmes)
         - ^text-window (<tw> ^status "closed" ^speaker "none" ^text "none") on input-link
         """
         il = self.agent.GetInputLink()
@@ -269,6 +290,7 @@ class SoarSMLManager:
         # 5. Interactive Events Presence Flag
         self.events_present_wme = self.agent.CreateStringWME(il, "interactive-events-present", "false")
         self.event_wme_ids = []
+        self.seen_wmes = {}
 
         # 6. Text Window WME Structure
         self.text_window_id = self.agent.CreateIdWME(il, "text-window")
@@ -302,6 +324,13 @@ class SoarSMLManager:
                 ev_y = int(ev.get("y", 0))
                 ev_dx = int(ev.get("dx", 0))
                 ev_dy = int(ev.get("dy", 0))
+                ev_class, ev_short_name = parse_event_name(ev_name)
+                if ev_class == UNKNOWN_CLASS and ev_name not in self._warned_unknown_names:
+                    self._warned_unknown_names.add(ev_name)
+                    logger.warning(
+                        f"[INPUT] Event name '{ev_name}' (id={ev_id_val}) doesn't match '<type> <id>' "
+                        f"for a known type; it will appear on the input-link as ^class {UNKNOWN_CLASS}."
+                    )
 
                 ev_wme_id = self.agent.CreateIdWME(il, "event")
                 self.agent.CreateIntWME(ev_wme_id, "id", ev_id_val)
@@ -317,6 +346,8 @@ class SoarSMLManager:
                 ev_record = {
                     "id": ev_id_val,
                     "name": ev_name,
+                    "class": ev_class,
+                    "short_name": ev_short_name,
                     "note": ev_note,
                     "x": ev_x,
                     "y": ev_y,
@@ -326,6 +357,8 @@ class SoarSMLManager:
                 sanitized_events.append(ev_record)
                 ev_key = f"{ev_id_val}:{ev_name}"
                 current_visible_map[ev_key] = ev_record
+
+        self._update_seen_wmes(current_visible_map)
 
         # Compute event visibility transitions (first-time seen vs. lost sight)
         first_time_seen = []
@@ -350,6 +383,61 @@ class SoarSMLManager:
             "newly_visible_again": newly_visible_again
         }
         self.current_events = sanitized_events
+
+    def _update_seen_wmes(self, visible: Dict[str, Dict[str, Any]]) -> None:
+        """
+        Keeps one (<il> ^seen <k>) per currently visible object:
+            (<k> ^class chest ^name A ^full-name |chest A| ^id 1 ^x ^y ^dx ^dy)
+        An object that stays in view keeps the same <k>, with only its coordinates updated, so rules
+        matching it don't retract and re-fire every step. <k> is removed when the object leaves view.
+        """
+        il = self.agent.GetInputLink()
+
+        for key in [k for k in self.seen_wmes if k not in visible]:
+            self.agent.DestroyWME(self.seen_wmes.pop(key)["id"])
+
+        for key, rec in visible.items():
+            entry = self.seen_wmes.get(key)
+            if entry is None:
+                seen_id = self.agent.CreateIdWME(il, "seen")
+                self.agent.CreateStringWME(seen_id, "class", rec["class"])
+                self.agent.CreateStringWME(seen_id, "name", rec["short_name"])
+                self.agent.CreateStringWME(seen_id, "full-name", rec["name"])
+                self.agent.CreateIntWME(seen_id, "id", rec["id"])
+                self.seen_wmes[key] = {
+                    "id": seen_id,
+                    **{
+                        attr: self.agent.CreateIntWME(seen_id, attr, rec[attr])
+                        for attr in ("x", "y", "dx", "dy")
+                    },
+                }
+            else:
+                for attr in ("x", "y", "dx", "dy"):
+                    if entry[attr].GetValue() != rec[attr]:
+                        self.agent.Update(entry[attr], rec[attr])
+
+    def _update_health_wmes(self, health_dict: Dict[str, Any]) -> None:
+        """
+        Maintains (<il> ^health <h>) (<h> ^hp <int> ^max-hp <int>) for the party leader.
+        Created on the first update that carries health, so agents see no ^health until the
+        game sends it.
+        """
+        try:
+            hp = int(health_dict.get("hp"))
+            max_hp = int(health_dict.get("max_hp", hp))
+        except (TypeError, ValueError):
+            return
+        if self.health_id is None:
+            il = self.agent.GetInputLink()
+            self.health_id = self.agent.CreateIdWME(il, "health")
+            self.hp_wme = self.agent.CreateIntWME(self.health_id, "hp", hp)
+            self.max_hp_wme = self.agent.CreateIntWME(self.health_id, "max-hp", max_hp)
+        else:
+            if self.hp_wme.GetValue() != hp:
+                self.agent.Update(self.hp_wme, hp)
+            if self.max_hp_wme.GetValue() != max_hp:
+                self.agent.Update(self.max_hp_wme, max_hp)
+        self.current_health = {"hp": hp, "max_hp": max_hp}
 
     def _update_text_window_wmes(self, text_window_dict: Optional[Dict[str, Any]]) -> None:
         if not text_window_dict:
@@ -383,7 +471,8 @@ class SoarSMLManager:
         center_dict: Optional[Dict[str, int]] = None,
         events_list: Optional[List[Dict[str, Any]]] = None,
         text_window_dict: Optional[Dict[str, Any]] = None,
-        is_moving: Optional[bool] = None
+        is_moving: Optional[bool] = None,
+        health_dict: Optional[Dict[str, Any]] = None
     ) -> Dict[str, str]:
         """
         Updates the perception grid state, visible interactive events, and text window state
@@ -430,7 +519,13 @@ class SoarSMLManager:
             new_status = grid_dict.get(key, "passable")
             if isinstance(new_status, dict):
                 new_status = new_status.get("content", "passable")
-            new_status = "impassable" if str(new_status).lower() in ("impassable", "wall", "blocked", "false") else "passable"
+            new_status = str(new_status).lower()
+            if new_status in ("impassable", "wall", "blocked", "false"):
+                new_status = "impassable"
+            elif new_status == "unreachable":
+                new_status = "unreachable"
+            else:
+                new_status = "passable"
 
             content_wme = cell_data["content_wme"]
             if content_wme.GetValue() != new_status:
@@ -452,18 +547,32 @@ class SoarSMLManager:
         if text_window_dict is not None:
             self._update_text_window_wmes(text_window_dict)
 
+        # Update the agent's health on input-link
+        if health_dict is not None:
+            self._update_health_wmes(health_dict)
+
         # Commit WME changes
         self.agent.Commit()
 
         # Step Soar automatically unless manual_step mode is enabled (for interactive debugger stepping).
-        # Run up to 10 decision cycles so internal bookkeeping operators (e.g., update-map, mark-visited,
-        # subgoaling into problem spaces) can complete, stopping immediately once an output-link command is generated.
+        # Run up to MAX_DECISION_CYCLES_PER_UPDATE decision cycles so internal bookkeeping operators
+        # (e.g., update-map, mark-visited, complete-objective, subgoaling into problem spaces) can complete,
+        # stopping immediately once an output-link command is generated.
         if not self.manual_step:
-            max_cycles = 5
-            for _ in range(max_cycles):
+            produced_output = False
+            for _ in range(MAX_DECISION_CYCLES_PER_UPDATE):
                 self.agent.RunSelf(1)
                 if self.agent.GetNumberCommands() > 0:
+                    produced_output = True
                     break
+            if not produced_output and self.current_is_moving == "false":
+                # RPG Maker won't send another update until something changes, so if the agent
+                # still had work to do, it is now stalled. Usually harmless (agent genuinely idle).
+                logger.warning(
+                    f"[STALL?] Step #{self.step_counter}: no output-link command after "
+                    f"{MAX_DECISION_CYCLES_PER_UPDATE} decision cycles while the player is idle; "
+                    f"the agent will not run again until the next perception update."
+                )
 
         return updated_state
 
@@ -577,7 +686,15 @@ class SoarSMLManager:
             self.processed_command_tags.add(cmd.GetTimeTag())
             commands.append(cmd_dict)
             logger.info(f"[OUTPUT] Retrieved Soar output-link command: {cmd_dict}")
-            cmd.AddStatusComplete()
+            # The command is already recorded as processed, so if marking it fails it must still be
+            # returned and handled; an exception here used to discard it (and any later commands).
+            try:
+                cmd.AddStatusComplete()
+            except Exception as e:
+                logger.warning(
+                    f"[OUTPUT] Could not mark '{cmd_name}' ^status complete ({e}); the agent may keep "
+                    f"waiting on it.", exc_info=True
+                )
 
         # Also inspect direct children of io.output-link in case a command was added
         # as a flat constant WME (e.g., (<ol> ^close-narration true)) rather than an Identifier
@@ -585,6 +702,10 @@ class SoarSMLManager:
         if ol is not None:
             for k in range(ol.GetNumberChildren()):
                 child = ol.GetChild(k)
+                if child is None:
+                    # The output-link changed while being read (e.g. the agent is being run from
+                    # the debugger at the same time); pick up anything missed on the next poll.
+                    break
                 if not child.IsIdentifier():
                     timetag = child.GetTimeTag()
                     if timetag in self.processed_command_tags:
@@ -601,9 +722,53 @@ class SoarSMLManager:
                     logger.info(f"[OUTPUT] Retrieved Soar flat output-link command: {cmd_dict}")
 
         if commands:
-            self.agent.Commit()
+            try:
+                self.agent.Commit()
+            except Exception as e:
+                logger.warning(f"[OUTPUT] Commit after marking commands complete failed: {e}", exc_info=True)
 
         return commands
+
+    def enable_output_capture(self) -> None:
+        """
+        Collect output-link commands from a kernel update callback (after all output phases) rather
+        than having the server poll the output-link from its own thread.
+
+        Used when the agent can be run by the debugger: polling then reads and modifies the
+        output-link (GetCommand / AddStatusComplete / Commit) while the kernel is mid-run on another
+        thread, which has hung the kernel and the debugger. Inside this callback the kernel is paused
+        waiting for us, so nothing else touches the output-link. Commands are queued for the server
+        to handle (LLM narration, dispatch to RPG Maker) without making SML calls of its own.
+        """
+        if self._output_capture_cb_id is not None or not self.kernel:
+            return
+
+        def _after_output(event_id, user_data, kernel, run_flags):
+            try:
+                for cmd in self.get_pending_commands():
+                    self._captured_commands.put(cmd)
+            except Exception as e:
+                logger.warning(f"[OUTPUT] Error capturing output-link commands: {e}", exc_info=True)
+
+        # Keep a reference so the Python callable isn't garbage-collected while registered.
+        self._output_capture_handler = _after_output
+        self._output_capture_cb_id = self.kernel.RegisterForUpdateEvent(
+            self.sml.smlEVENT_AFTER_ALL_OUTPUT_PHASES, _after_output, None
+        )
+        logger.info("Output-link commands will be captured after each output phase (debugger-safe mode).")
+
+    @property
+    def output_capture_enabled(self) -> bool:
+        return self._output_capture_cb_id is not None
+
+    def drain_captured_commands(self) -> List[Dict[str, Any]]:
+        """Returns commands captured by the output callback since the last call. Makes no SML calls."""
+        commands = []
+        while True:
+            try:
+                commands.append(self._captured_commands.get_nowait())
+            except queue.Empty:
+                return commands
 
     def get_status(self) -> Dict[str, Any]:
         grid_summary = {}
@@ -623,7 +788,8 @@ class SoarSMLManager:
             "grid_cells_count": len(self.cells),
             "current_grid": grid_summary,
             "events": self.current_events,
-            "text_window": self.current_text_window
+            "text_window": self.current_text_window,
+            "health": self.current_health
         }
 
     def shutdown(self) -> None:
@@ -633,6 +799,9 @@ class SoarSMLManager:
                 if self.agent and self._debugger_spawned:
                     self.agent.KillDebugger()
                     self._debugger_spawned = False
+                if self._output_capture_cb_id is not None:
+                    self.kernel.UnregisterForUpdateEvent(self._output_capture_cb_id)
+                    self._output_capture_cb_id = None
                 if self.agent and self._print_callback_id is not None:
                     self.agent.UnregisterForPrintEvent(self._print_callback_id)
                     self._print_callback_id = None
@@ -646,6 +815,8 @@ class SoarSMLManager:
                 self.agent = None
                 self.cells.clear()
                 self.event_wme_ids.clear()
+                self.seen_wmes.clear()
+                self.health_id = self.hp_wme = self.max_hp_wme = None
                 self.seen_events_ever.clear()
                 self.previously_visible_events.clear()
                 self.processed_command_tags.clear()
