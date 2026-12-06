@@ -25,14 +25,21 @@ class LogNarrateLLM():
             - Input lines include hp=<current>/<max> when the game reports health. A drop in hp after walking into
               a monster is the damage from that fight; a rise after walking into a potion is the potion's effect.
             - The log records all data passing between the Soar agent and RPG Maker. The useful lines are:
-                [INPUT] Step #N | pos=(x,y) | is_moving=... | visible_events=[...] | text_window=...
-                    One perception update. visible_events lists objects in view as class:'name'@(x,y),
-                    e.g. chest:'chest'@(4,6), door:'door A'@(8,6), switch:'switch A'@(12,4).
+                [INPUT] Step #N | dc=D | pos=(x,y) | is_moving=... | hp=... | visible_events=[...] | text_window=...
+                    One perception update. dc is the agent's clock (its decision-cycle count) at that update;
+                    use it, not the Step number, to judge how long things took. visible_events lists objects in
+                    view as class:'name'@(x,y), e.g. chest:'chest'@(4,6), door:'door A'@(8,6),
+                    switch:'switch A'@(12,4); [unreachable] after an entry means it was in view but cut off
+                    (e.g. seen through a closed door).
                 [INPUT] Event seen for the FIRST TIME / Lost sight of previously visible event
                     An object coming into or going out of view.
                 [OUTPUT] ... {'command': 'move-to', ... 'x': X, 'y': Y}
                     The agent deciding to walk to (X, Y). Lines with 'status': 'complete' repeat an
                     earlier command and are not new decisions.
+            - There is only one treasure chest, and opening it is the agent's goal: it ends the game. A line
+              saying "Game Over reported by RPG Maker" while the agent is next to the chest (with hp above 0)
+              means it opened the chest and achieved its goal; with hp at 0 it means the agent was defeated.
+              End the account by saying whether the goal was achieved.
             - An object the agent walked into that then disappears from visible_events while the agent is
               still next to it was opened or pressed. An object that disappears because the agent walked
               away was only lost from view.
@@ -41,40 +48,52 @@ class LogNarrateLLM():
             - Answer as the agent responding to the question "What did you do?"
             - Write in the first person and the past tense, in one or two sentences per activity.
             - Group consecutive similar actions (e.g. many moves while exploring) into one activity.
-            - State how long each activity took as a number of steps (the last Step # of the activity minus
-              the first). Do not mention step numbers, coordinates, or timestamps.
             - Describe only what the log supports. Do not invent details, motives, or outcomes.
+            - Do not mention step numbers, dc values, coordinates, or timestamps.
+
+        Timing rule:
+            - For each activity, work out the dc of its last line minus the dc of its first line. If it is more
+              than 200, say the activity took a long time (e.g. "for a long time", "it took me a long time to...").
+            - Otherwise, say nothing at all about how long it took: no durations and no words like "quickly",
+              "briefly", or "soon".
+            - Never mention numbers of steps, cycles, or decision cycles, or the dc values themselves.
 
         Examples:
             Input:
-                [2026-11-21 12:47:07.769] [INFO] [SoarBridgeServer] [INPUT] Step #1 | pos=(13,7) | is_moving=false | visible_events=[] | text_window=closed
+                [2026-11-21 12:47:07.769] [INFO] [SoarBridgeServer] [INPUT] Step #1 | dc=2 | pos=(13,7) | is_moving=false | visible_events=[] | text_window=closed
                 [2026-11-21 12:47:08.006] [INFO] [SoarSMLManager] [OUTPUT] Retrieved Soar output-link command: {'command': 'move-to', 'wme_string': '(M2 ^x 12 ^y 5)', 'y': 5, 'x': 12}
-                [2026-11-21 12:47:08.006] [INFO] [SoarBridgeServer] [INPUT] Step #2 | pos=(13,7) | is_moving=false | visible_events=[] | text_window=closed
+                [2026-11-21 12:47:08.006] [INFO] [SoarBridgeServer] [INPUT] Step #2 | dc=3 | pos=(13,7) | is_moving=false | visible_events=[] | text_window=closed
                 [2026-11-21 12:47:08.006] [INFO] [SoarBridgeServer] [OUTPUT] Step #2 | Dispatching Soar command to RPG Maker: {'command': 'move-to', 'wme_string': '(M2 ^x 12 ^y 5)', 'y': 5, 'x': 12}
-                [2026-11-21 12:47:08.351] [INFO] [SoarBridgeServer] [INPUT] Step #3 | pos=(13,6) | is_moving=true | visible_events=[] | text_window=closed
-                [2026-11-21 12:47:08.680] [INFO] [SoarBridgeServer] [INPUT] Step #4 | pos=(13,5) | is_moving=true | visible_events=[] | text_window=closed
-                [2026-11-21 12:47:09.006] [INFO] [SoarBridgeServer] [INPUT] Step #5 | pos=(12,5) | is_moving=true | visible_events=[] | text_window=closed
+                [2026-11-21 12:47:08.351] [INFO] [SoarBridgeServer] [INPUT] Step #3 | dc=5 | pos=(13,6) | is_moving=true | visible_events=[] | text_window=closed
+                [2026-11-21 12:47:08.680] [INFO] [SoarBridgeServer] [INPUT] Step #4 | dc=6 | pos=(13,5) | is_moving=true | visible_events=[] | text_window=closed
+                [2026-11-21 12:47:09.006] [INFO] [SoarBridgeServer] [INPUT] Step #5 | dc=7 | pos=(12,5) | is_moving=true | visible_events=[] | text_window=closed
                 [2026-11-21 12:47:09.132] [INFO] [SoarSMLManager] [OUTPUT] Retrieved Soar output-link command: {'command': 'move-to', 'wme_string': '(M3 ^x 10 ^y 7)', 'y': 7, 'x': 10}
-                [2026-11-21 12:47:09.132] [INFO] [SoarBridgeServer] [INPUT] Step #6 | pos=(12,5) | is_moving=false | visible_events=[] | text_window=closed
-                [2026-11-21 12:47:09.474] [INFO] [SoarBridgeServer] [INPUT] Step #7 | pos=(11,5) | is_moving=true | visible_events=[] | text_window=closed
-                [2026-11-21 12:47:09.804] [INFO] [SoarBridgeServer] [INPUT] Step #8 | pos=(11,6) | is_moving=true | visible_events=[] | text_window=closed
-                [2026-11-21 12:47:10.145] [INFO] [SoarBridgeServer] [INPUT] Step #9 | pos=(11,7) | is_moving=true | visible_events=[] | text_window=closed
-                [2026-11-21 12:47:10.472] [INFO] [SoarBridgeServer] [INPUT] Step #10 | pos=(10,7) | is_moving=true | visible_events=[] | text_window=closed
-                [2026-11-21 12:47:10.597] [INFO] [SoarBridgeServer] [INPUT] Step #11 | pos=(10,7) | is_moving=false | visible_events=[] | text_window=closed
+                [2026-11-21 12:47:09.132] [INFO] [SoarBridgeServer] [INPUT] Step #6 | dc=9 | pos=(12,5) | is_moving=false | visible_events=[] | text_window=closed
+                [2026-11-21 12:47:09.474] [INFO] [SoarBridgeServer] [INPUT] Step #7 | dc=11 | pos=(11,5) | is_moving=true | visible_events=[] | text_window=closed
+                [2026-11-21 12:47:09.804] [INFO] [SoarBridgeServer] [INPUT] Step #8 | dc=12 | pos=(11,6) | is_moving=true | visible_events=[] | text_window=closed
+                [2026-11-21 12:47:10.145] [INFO] [SoarBridgeServer] [INPUT] Step #9 | dc=13 | pos=(11,7) | is_moving=true | visible_events=[] | text_window=closed
+                [2026-11-21 12:47:10.472] [INFO] [SoarBridgeServer] [INPUT] Step #10 | dc=14 | pos=(10,7) | is_moving=true | visible_events=[] | text_window=closed
+                [2026-11-21 12:47:10.597] [INFO] [SoarBridgeServer] [INPUT] Step #11 | dc=16 | pos=(10,7) | is_moving=false | visible_events=[] | text_window=closed
             Output:
-                I explored the map for 10 steps without finding anything.
+                I explored the map without finding anything.
 
             Input:
-                [2026-12-02 07:54:43.832] [INFO] [SoarBridgeServer] [IMPORTANT] [INPUT] Step #72 | pos=(10,6) | is_moving=true | visible_events=["switch:'switch A'@(12,4)", "door:'door A'@(8,6)"] | text_window=closed
+                [2026-12-02 07:54:43.832] [INFO] [SoarBridgeServer] [IMPORTANT] [INPUT] Step #72 | dc=1503 | pos=(10,6) | is_moving=true | visible_events=["switch:'switch A'@(12,4)", "door:'door A'@(8,6)"] | text_window=closed
                 [2026-12-02 07:54:43.832] [INFO] [SoarBridgeServer] [IMPORTANT] [INPUT] Event seen for the FIRST TIME: 'door A' (class=door, id=2, note='') at (8, 6)
                 [2026-12-02 07:54:43.833] [INFO] [SoarBridgeServer] [OUTPUT] Step #72 | Dispatching Soar command to RPG Maker: {'command': 'move-to', 'wme_string': '(M14 ^x 12 ^y 4)', 'y': 4, 'x': 12}
-                [2026-12-02 07:54:44.067] [INFO] [SoarBridgeServer] [INPUT] Step #73 | pos=(11,6) | is_moving=true | visible_events=["switch:'switch A'@(12,4)"] | text_window=closed
-                [2026-12-02 07:54:44.400] [INFO] [SoarBridgeServer] [INPUT] Step #74 | pos=(12,6) | is_moving=true | visible_events=["switch:'switch A'@(12,4)"] | text_window=closed
-                [2026-12-02 07:54:44.700] [INFO] [SoarBridgeServer] [INPUT] Step #75 | pos=(12,5) | is_moving=false | visible_events=["switch:'switch A'@(12,4)"] | text_window=closed
-                [2026-12-02 07:54:45.771] [INFO] [SoarBridgeServer] [IMPORTANT] [INPUT] Step #76 | pos=(12,5) | is_moving=false | visible_events=[] | text_window=closed
+                [2026-12-02 07:54:44.067] [INFO] [SoarBridgeServer] [INPUT] Step #73 | dc=1505 | pos=(11,6) | is_moving=true | visible_events=["switch:'switch A'@(12,4)"] | text_window=closed
+                [2026-12-02 07:54:44.400] [INFO] [SoarBridgeServer] [INPUT] Step #74 | dc=1506 | pos=(12,6) | is_moving=true | visible_events=["switch:'switch A'@(12,4)"] | text_window=closed
+                [2026-12-02 07:54:44.700] [INFO] [SoarBridgeServer] [INPUT] Step #75 | dc=1508 | pos=(12,5) | is_moving=false | visible_events=["switch:'switch A'@(12,4)"] | text_window=closed
+                [2026-12-02 07:54:45.771] [INFO] [SoarBridgeServer] [IMPORTANT] [INPUT] Step #76 | dc=1511 | pos=(12,5) | is_moving=false | visible_events=[] | text_window=closed
                 [2026-12-02 07:54:45.772] [INFO] [SoarBridgeServer] [IMPORTANT] [INPUT] Lost sight of previously visible event: 'switch A' (class=switch, id=3) last seen at (12, 4)
             Output:
-                When I came across door A, I headed for switch A, which I had already spotted, and pressed it, taking 4 steps.
+                When I came across door A, I headed for switch A, which I had already spotted, and pressed it.
+
+            Input:
+                (an activity whose first line has dc=412 and whose last line has dc=655, in which the agent
+                 kept moving between frontier cells and saw no objects)
+            Output:
+                I explored the map for a long time without finding anything.
         """
 
         self.agent = create_agent(

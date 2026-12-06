@@ -83,6 +83,7 @@ This project integrates an **RPG Maker MZ/MV** game engine with the **Soar Cogni
   - **chest / switch / potion / monster**: normal priority (blocks movement), triggered by touch, and erased after running, so the agent can step onto the tile afterwards. A switch turns on the self-switch/switch that opens its door. A potion uses *Recover All*. A monster does 25–50 damage (e.g. *Change HP* by a random variable) and leads to *Game Over* at 0 HP.
   - **door**: normal priority with no commands while closed; an erased/below-player page once its switch is on.
 - **Health (`io.input-link ^health`)**: `(<h> ^hp <int> ^max-hp <int>)` for the party leader, sent by `SoarLink.js` with each `grid_update` (a change in HP triggers an update). Created on the first update that carries health.
+- **Game Over (`io.input-link ^game-over <"true" | "false">`)**: `true` once RPG Maker reaches its Game Over scene (the chest's event runs Game Over; so does the party dying). `SoarLink.js` sends one last `grid_update` with `game_over: true` when the scene starts, since nothing else is sent after the map scene ends.
 - **Visible Objects (`io.input-link ^seen`)** — the primary object representation for agent logic:
   - One `^seen <k>` per **currently visible** interactive event:
     `(<k> ^class chest ^name chest ^full-name chest ^id 1 ^x 5 ^y 2 ^dx 2 ^dy 0 ^reachable true)`
@@ -110,7 +111,8 @@ This project integrates an **RPG Maker MZ/MV** game engine with the **Soar Cogni
   - **Interact with Event**: `(<ol> ^interact <int>)` (optional `^x <x> ^y <y>`). Triggers interactive events on/facing the player or at adjacent coordinates `(x, y)`.
   - **Advance / Dismiss Text Window**: `(<ol> ^advance-text <at>)` / `^dismiss-text`. Advances or closes the active `Window_Message` dialogue box.
   - **Narrate Event Segment (Bridge -> LLM)**: `(<ol> ^narrate <n>) (<n> ^goal <g> ^start <s> ^end <e>)`. Serializes the WMEs in `^narrate` (e.g. `(N1 ^end 329 ^goal achieve-find-chest ^start 6)`) and passes them to `SoarNarrateLLM.produce_next_segment()`.
-  - **Finalize Narrative (Bridge -> Logfile)**: `(<ol> ^close-narration <cn>)`. Runs `SoarNarrateLLM.build_narrative()` and writes the full narrative to `logs/narrative/narrative_<TIMESTAMP>.txt`. Once that file is saved, the bridge automatically runs `LogNarrateLLM.generate()` on the current run's bridge log and writes `logs/narrative/log_narrative_<TIMESTAMP>.txt` (same timestamp), giving a second narration built from the raw Soar ⇄ RPG Maker traffic. `[NARRATIVE]` log entries are filtered out first so the log narration is independent of the segment narration. A failure here is logged and does not affect the Soar narrative.
+  - **Finalize Narrative (Bridge -> Logfile)**: `(<ol> ^close-narration <cn>)`. Runs `SoarNarrateLLM.build_narrative()` and writes the full narrative to `logs/narrative/narrative_<TIMESTAMP>.txt`. Once that file is saved, the bridge automatically runs `LogNarrateLLM.generate()` on the current run's bridge log and writes `logs/narrative/log_narrative_<TIMESTAMP>.txt` (same timestamp), giving a second narration built from the raw Soar ⇄ RPG Maker traffic. `[NARRATIVE]` log entries are filtered out first so the log narration is independent of the segment narration. A failure here is logged and does not affect the Soar narrative. **The bridge then exits** (pass `--keep-running` / `-k` to keep it up).
+  - **End of game**: from the `game_over` update (or the first `^narrate`) onwards, RPG Maker no longer drives the agent, so the bridge runs it itself (from its poll loop) until `^close-narration`, and ignores further perception updates. With `--manual-step` the debugger still drives it.
   - **Command Lifecycle**: Bridge marks processed commands with `^status complete`, and Soar retracts them on the subsequent cycle.
 
 ---
@@ -129,14 +131,15 @@ This project integrates an **RPG Maker MZ/MV** game engine with the **Soar Cogni
 - **Goal operators** (`search-for-objective`, `achieve-objective`) are proposed with `+ =` and implemented in substates (operator no-change), e.g. `move-to-frontier` under `search-for-objective` and `complete-objective` under `achieve-objective`.
 - **Goal**: `set-current-goal` (o-supported) creates `(<ts> ^current-goal <g>)` `(<g> ^objective search ^success false ^target <t>)` `(<t> ^class chest ^name chest)`.
 - **Object memory**: `record-seen` copies each visible `^seen` object's `^class ^name ^x ^y ^reachable` into `(<ts> ^known-objects <k>)`, skipping objects already known or completed at that location. `update-reachable` refreshes `^reachable` whenever the object is seen again with a different value; out of view the last value is kept. Objects with `^reachable false` never satisfy a goal (and blocked monsters aren't fought), so the agent doesn't head for something it can see but can't get to.
-- **Flow**: with no matching known object → `search-for-objective` explores the frontier (only `passable` cells). Once a matching object is known → `achieve-objective` issues `move-to` its location. Touching it erases it; standing on its tile → `complete-objective` moves it to `^completed-objects` and removes `^current-goal`.
+- **Flow**: with no matching known object → `search-for-objective` explores the frontier (only `passable` cells). Frontier cells the grid later shows as `unreachable` or `impassable` are dropped (`prune-frontier`). Once a matching object is known → `achieve-objective` issues `move-to` its location. Touching it erases it; standing on its tile → `complete-objective` moves it to `^completed-objects` and removes `^current-goal`.
 - **Goal stack**: interrupting goals keep the goal they replace in `^resume`; `complete-objective` restores it (otherwise `set-current-goal` sets a new chest goal). `^pending-goal` lists the whole chain so interrupts don't re-fire.
   - **Door → switch**: seeing `door <n>` → find and press `switch <n>`. Pressing it puts door `<n>`'s tile back on the frontier, so the agent returns to look through the opened door.
   - **Promote / drop**: goals are stacked in the order doors are seen, not the order they can be opened. When nothing reachable satisfies the current goal but a goal further down the stack has a known, reachable target, `promote-goal` puts it on top (e.g. press switch C now, even though switch B was asked for last). A goal whose target was already completed this way is skipped by `drop-completed-goal` when it comes back round.
   - **Low health → potion**: `^hp` < 50 → find any potion (`^name any`).
   - **Blocked → monster**: a monster is known, no frontier is left, the goal can't be reached, and `^hp` > 50 → fight it. If `^hp` ≤ 50 in that situation → potion first.
   - **Death**: `^hp` ≤ 0 → a `died` event is recorded.
-- **Narrative**: segments (goal + target, start/end episode, `^success`, `^hp-start`/`^hp-end`) and instant events (`discover-door`, `low-health`, `blocked-by-monster`, `died`) are narrated in chronological order once `^io.input-link.command explain` is added (from the debugger).
+- **End of game**: there is only one chest. Opening it runs Game Over in RPG Maker, so the chest is never erased; `^game-over true` while beside the chest being pursued (with `^hp` > 0) counts as opening it (`complete-objective`). Completing the chest sets `^game-finished true`, which stops a new chest goal being set and starts the narrative. Death (`^hp` ≤ 0) also sets `^game-finished`.
+- **Narrative**: segments (goal + target, start/end episode, `^success`, `^hp-start`/`^hp-end`) and instant events (`discover-door`, `low-health`, `blocked-by-monster`, `objective-achieved` when the chest is opened, `died`) are narrated in chronological order once the game is finished, or on request when `^io.input-link.command explain` is added (from the debugger).
 
 ---
 
@@ -215,6 +218,9 @@ python soar_bridge\server.py soar_narrate_v4 --debugger
 
 # Launch with SoarJavaDebugger AND manual stepping (step cycle-by-cycle in debugger) (-m):
 python soar_bridge\server.py soar_narrate_v4 --debugger --manual-step
+
+# The bridge exits once the explanation is saved; to keep it running afterwards (-k):
+python soar_bridge\server.py soar_narrate_v4 --keep-running
 
 # Other options: --host, --port/-p (default 9009), --log-file/-l (default logs/bridge_logs/bridge_<TIMESTAMP>.log)
 ```

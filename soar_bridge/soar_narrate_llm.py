@@ -41,7 +41,9 @@ class SoarNarrateLLM():
                 achieve-defeat-monster  - going to monster <^monster> and fighting it. ^damage is the health I lost and
                                           ^hp-after my health afterwards, when present.
                 died                    - my health reached 0 and I was defeated, losing the game.
-            ^success true means the chest was opened, the switch pressed, the potion drunk, or the monster defeated.
+                objective-achieved      - having opened the treasure chest, I had achieved my goal and the game was won.
+            ^success true means the chest was opened, the switch pressed, the potion drunk, or the monster defeated;
+            say plainly that it happened (e.g. "I opened the chest"), not just that I went to do it.
             ^success false means I stopped before finishing; say so plainly without guessing why.
 
             Timing rule:
@@ -76,6 +78,9 @@ class SoarNarrateLLM():
 
             Next segment: (N46 ^end 125 ^goal achieve-open-chest ^start 120 ^success true)
             Output: I then went to the chest and opened it.
+
+            Next segment: (N54 ^end 126 ^goal objective-achieved ^start 126)
+            Output: With the treasure chest open, I had achieved my goal and won the game.
 
             Next segment: (N47 ^end 98 ^goal achieve-press-switch ^start 90 ^success false ^switch B)
             Output: I headed for switch B but stopped before pressing it.

@@ -49,6 +49,7 @@ class SoarSMLManager:
         self.boundary_cell_id = None
         self.step_wme = None
         self.is_moving_wme = None
+        self.game_over_wme = None
         self.current_is_moving = "false"
         self.x_wme = None
         self.y_wme = None
@@ -233,6 +234,8 @@ class SoarSMLManager:
         self.step_wme = self.agent.CreateIntWME(il, "step-id", self.step_counter)
         self.current_is_moving = "false"
         self.is_moving_wme = self.agent.CreateStringWME(il, "is-moving", self.current_is_moving)
+        # ^game-over true once RPG Maker reaches its Game Over scene (chest opened, or party dead)
+        self.game_over_wme = self.agent.CreateStringWME(il, "game-over", "false")
 
         # 2. Boundary Cell for edge connections outside the perception window
         self.boundary_cell_id = self.agent.CreateIdWME(il, "boundary")
@@ -480,7 +483,8 @@ class SoarSMLManager:
         events_list: Optional[List[Dict[str, Any]]] = None,
         text_window_dict: Optional[Dict[str, Any]] = None,
         is_moving: Optional[bool] = None,
-        health_dict: Optional[Dict[str, Any]] = None
+        health_dict: Optional[Dict[str, Any]] = None,
+        game_over: Optional[bool] = None
     ) -> Dict[str, str]:
         """
         Updates the perception grid state, visible interactive events, and text window state
@@ -510,6 +514,11 @@ class SoarSMLManager:
             self.current_is_moving = moving_str
             if self.is_moving_wme and self.is_moving_wme.GetValue() != moving_str:
                 self.agent.Update(self.is_moving_wme, moving_str)
+
+        if game_over is not None and self.game_over_wme:
+            game_over_str = "true" if game_over is True else "false"
+            if self.game_over_wme.GetValue() != game_over_str:
+                self.agent.Update(self.game_over_wme, game_over_str)
 
         # Update cell coordinates and passabilities
         updated_state = {}
@@ -567,12 +576,7 @@ class SoarSMLManager:
         # (e.g., update-map, mark-visited, complete-objective, subgoaling into problem spaces) can complete,
         # stopping immediately once an output-link command is generated.
         if not self.manual_step:
-            produced_output = False
-            for _ in range(MAX_DECISION_CYCLES_PER_UPDATE):
-                self.agent.RunSelf(1)
-                if self.agent.GetNumberCommands() > 0:
-                    produced_output = True
-                    break
+            produced_output = self.run_until_output()
             if not produced_output and self.current_is_moving == "false":
                 # RPG Maker won't send another update until something changes, so if the agent
                 # still had work to do, it is now stalled. Usually harmless (agent genuinely idle).
@@ -583,6 +587,29 @@ class SoarSMLManager:
                 )
 
         return updated_state
+
+    def run_until_output(self, max_cycles: int = MAX_DECISION_CYCLES_PER_UPDATE) -> bool:
+        """
+        Runs up to max_cycles decision cycles, stopping as soon as the agent puts a command on the
+        output-link. Returns True if a command was produced.
+        """
+        for _ in range(max_cycles):
+            self.agent.RunSelf(1)
+            if self.agent.GetNumberCommands() > 0:
+                return True
+        return False
+
+    @property
+    def decision_cycle(self) -> int:
+        """
+        Soar's decision-cycle count. Episodic memory records one episode per decision cycle
+        (trigger dc), so this is the same clock as epmem present-id, which the agent uses for
+        the ^start / ^end of narrative segments.
+        """
+        try:
+            return int(self.agent.GetDecisionCycleCounter()) if self.agent else 0
+        except Exception:
+            return 0
 
     def _serialize_identifier_wmes(self, ident) -> str:
         """

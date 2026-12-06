@@ -76,7 +76,8 @@ class SoarBridgeServer:
         port: int = BRIDGE_PORT,
         agent_file: Optional[str] = None,
         spawn_debugger: bool = False,
-        manual_step: bool = False
+        manual_step: bool = False,
+        exit_after_narration: bool = True
     ):
         self.host = host
         self.port = port
@@ -90,6 +91,15 @@ class SoarBridgeServer:
         self.narrate_llm: Optional[SoarNarrateLLM] = None
         self.log_narrate_llm: Optional[LogNarrateLLM] = None
         self.clients = set()
+        # Set once the agent sends its first ^narrate: the game is over (the chest was opened) and the
+        # bridge runs the agent itself until the narration is finished (see _poll_pending_commands_loop).
+        self.narrating = False
+        self.exit_after_narration = exit_after_narration
+        # Set once the final narrative and the log narration are saved; start() then returns.
+        self.narration_finished: Optional[asyncio.Event] = None
+        # Output commands are handled one batch at a time, so narrate segments reach the LLM in order
+        # even when the poll loop and a grid update both have commands to process.
+        self.command_lock: Optional[asyncio.Lock] = None
 
     def _get_narrate_llm(self) -> SoarNarrateLLM:
         if self.narrate_llm is None:
@@ -144,12 +154,22 @@ class SoarBridgeServer:
         - 'close-narration': runs SoarNarrateLLM.build_narrative() and writes narrative_TIMESTAMP.txt
         - All other commands (move, move-to, locate, interact, advance-text): dispatches to RPG Maker client(s)
         """
+        async with self.command_lock:
+            await self._handle_output_commands_locked(commands, target_websocket)
+
+    async def _handle_output_commands_locked(self, commands: list, target_websocket=None) -> None:
         for cmd in commands:
             cmd_name = str(cmd.get("command", "")).lower()
 
             if cmd_name == "narrate":
                 if str(cmd.get("status", "")).lower() == "complete":
                     continue
+                if not self.narrating:
+                    self.narrating = True
+                    logger.info(
+                        "[IMPORTANT] [NARRATIVE] Narration started; the bridge now runs the agent itself "
+                        "until the narrative is finished, and ignores further perception updates."
+                    )
                 wme_str = cmd.get("wme_string", "")
                 logger.info(
                     f"[OUTPUT] [NARRATIVE] Step #{self.sml_manager.step_counter} | "
@@ -184,6 +204,9 @@ class SoarBridgeServer:
                     logger.error(f"Error building or saving final narrative on 'close-narration': {e}", exc_info=True)
                 else:
                     await self._narrate_latest_log(timestamp)
+                if self.exit_after_narration and self.narration_finished is not None:
+                    logger.info("[IMPORTANT] [NARRATIVE] Explanation complete; shutting down the bridge.")
+                    self.narration_finished.set()
 
             else:
                 logger.info(f"[OUTPUT] Step #{self.sml_manager.step_counter} | Dispatching Soar command to RPG Maker: {cmd}")
@@ -227,6 +250,10 @@ class SoarBridgeServer:
             await websocket.send(response)
             logger.info(f"Handshake acknowledged for {websocket.remote_address}")
 
+        elif msg_type == "grid_update" and self.narrating:
+            # The game is over and the agent is explaining itself; perception no longer matters.
+            await websocket.send(self._create_envelope("grid_ack", {"status": "ignored_narrating"}))
+
         elif msg_type == "grid_update":
             grid_data = payload.get("grid", {})
             center_info = payload.get("center", {})
@@ -234,6 +261,12 @@ class SoarBridgeServer:
             text_window_data = payload.get("text_window", None)
             is_moving_data = payload.get("is_moving", False)
             health_data = payload.get("health", None)
+            game_over = payload.get("game_over", False) is True
+            if game_over:
+                logger.info(
+                    "[IMPORTANT] [INPUT] Game Over reported by RPG Maker; no more perception updates will "
+                    "follow, so the bridge now runs the agent itself until it has explained what it did."
+                )
             try:
                 updated_cells = self.sml_manager.update_grid(
                     grid_data,
@@ -241,8 +274,11 @@ class SoarBridgeServer:
                     events_list=events_data,
                     text_window_dict=text_window_data,
                     is_moving=is_moving_data,
-                    health_dict=health_data
+                    health_dict=health_data,
+                    game_over=game_over
                 )
+                if game_over:
+                    self.narrating = True
                 if self.sml_manager.output_capture_enabled:
                     # Commands from this update's run were captured by the output callback.
                     commands = self.sml_manager.drain_captured_commands()
@@ -279,6 +315,9 @@ class SoarBridgeServer:
 
                 logger.info(
                     f"{important_prefix}[INPUT] Step #{self.sml_manager.step_counter} | "
+                    # Same clock as the Soar narrative's ^start / ^end (epmem stores one episode per
+                    # decision cycle), so both narrations can judge durations the same way.
+                    f"dc={self.sml_manager.decision_cycle} | "
                     f"pos=({center_info.get('x')},{center_info.get('y')}) | "
                     f"is_moving={self.sml_manager.current_is_moving} | "
                     + (f"hp={self.sml_manager.current_health['hp']}/{self.sml_manager.current_health['max_hp']} | "
@@ -358,6 +397,10 @@ class SoarBridgeServer:
             if not self.sml_manager._is_initialized:
                 continue
             try:
+                if self.narrating and not self.sml_manager.manual_step:
+                    # No perception updates drive the agent any more (opening the chest ends the
+                    # game), so run it here until it produces its next narrate / close-narration.
+                    self.sml_manager.run_until_output()
                 if self.sml_manager.output_capture_enabled:
                     # Debugger mode: commands were already collected inside the kernel's output
                     # callback; reading them here makes no SML calls, so it can't collide with a
@@ -374,6 +417,8 @@ class SoarBridgeServer:
 
     async def start(self):
         logger.info("Initializing Soar Cognitive Architecture...")
+        self.narration_finished = asyncio.Event()
+        self.command_lock = asyncio.Lock()
         self.sml_manager.initialize()
         if self.sml_manager.spawn_debugger or self.sml_manager.manual_step:
             # The debugger can run the agent at any moment, so don't touch the output-link from
@@ -386,7 +431,7 @@ class SoarBridgeServer:
             logger.info("Ready to receive perception grid updates (radius 2 / 5x5) from RPG Maker.")
             poll_task = asyncio.create_task(self._poll_pending_commands_loop())
             try:
-                await asyncio.Future()
+                await self.narration_finished.wait()
             finally:
                 poll_task.cancel()
 
@@ -413,6 +458,11 @@ def parse_args():
         "--manual-step", "-m",
         action="store_true",
         help="Do not auto-step Soar on grid updates; let SoarJavaDebugger step/run the agent manually"
+    )
+    parser.add_argument(
+        "--keep-running", "-k",
+        action="store_true",
+        help="Keep the bridge running after the final narrative is saved (default: exit)"
     )
     parser.add_argument(
         "--host",
@@ -442,7 +492,8 @@ def main():
         port=args.port,
         agent_file=chosen_file,
         spawn_debugger=args.debugger,
-        manual_step=args.manual_step
+        manual_step=args.manual_step,
+        exit_after_narration=not args.keep_running
     )
     try:
         asyncio.run(server.start())

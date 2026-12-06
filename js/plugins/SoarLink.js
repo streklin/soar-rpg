@@ -505,7 +505,9 @@ if (window._SoarLinkLoaded) {
                     grid: grid,
                     events: events,
                     text_window: textWindow,
-                    health: health
+                    health: health,
+                    // true once the game has ended (Scene_Gameover: the chest was opened, or the party died)
+                    game_over: this.gameOver === true
                 };
             }
 
@@ -769,11 +771,24 @@ if (window._SoarLinkLoaded) {
             const _Scene_Map_start = Scene_Map.prototype.start;
             Scene_Map.prototype.start = function() {
                 _Scene_Map_start.apply(this, arguments);
+                window.SoarLink.gameOver = false;
                 if (!window.SoarLink.isConnected()) {
                     window.SoarLink.connect();
                 } else {
                     window.SoarLink.sendGridUpdate();
                 }
+            };
+        }
+
+        // 2b. Game Over (opening the chest runs Game Over; so does the party dying). Nothing else is
+        // sent once the map scene is gone, so send one last update flagged game_over, which tells the
+        // agent the game has ended and the bridge to run the agent itself until it has explained.
+        if (typeof Scene_Gameover !== "undefined" && Scene_Gameover.prototype) {
+            const _Scene_Gameover_start = Scene_Gameover.prototype.start;
+            Scene_Gameover.prototype.start = function() {
+                _Scene_Gameover_start.apply(this, arguments);
+                window.SoarLink.gameOver = true;
+                window.SoarLink.sendGridUpdate();
             };
         }
 

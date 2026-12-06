@@ -183,6 +183,38 @@ sp {top-state*apply*mark-visited*clean-frontier
 }
 
 ######################################################################################
+# prune the frontier
+### A frontier cell can turn out to be unreachable (e.g. a door reopened by its switch, with
+### a monster still standing in front of it). Heading for it would fail every time, and
+### while it is on the frontier I never conclude that a monster is blocking me. Drop it when
+### the grid shows it can't be reached; it rejoins the frontier once it is passable again.
+######################################################################################
+sp {top-state*propose*prune-frontier
+    (state <s>  ^superstate nil
+                ^name soar-agent
+                ^frontier <f>
+                ^io.input-link <il>)
+    (<il>   ^<cell-attr> <cell>)
+    (<cell> ^x <x>
+            ^y <y>
+            ^content << unreachable impassable >>)
+    (<f>    ^x <x> ^y <y>)
+-->
+    (<s>    ^operator <o> + > =)
+    (<o>    ^name prune-frontier
+            ^frontier <f>)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE prune-frontier [| <x> |, | <y> |] (can't reach it) <<<| (crlf))
+}
+
+sp {top-state*apply*prune-frontier
+    (state <s>  ^operator <o>)
+    (<o>    ^name prune-frontier
+            ^frontier <f>)
+-->
+    (<s>    ^frontier <f> -)
+}
+
+######################################################################################
 # mark adjacent tiles as visited
 ### When I enter a new tile, also mark each passable tile directly next to it
 ### (north / south / east / west) as visited, and remove it from the frontier.
@@ -226,10 +258,12 @@ sp {top-state*apply*mark-visited*adjacent*clean-frontier
 ######################################################################################
 ### This is an operator (not an elaboration) so ^current-goal is o-supported: it persists
 ### until complete-objective removes it, instead of flip-flopping against its own negation.
+### Not once the game is finished: there is only one chest, so opening it ends the game.
 sp {top-state*propose*set-current-goal
     (state <s>  ^superstate nil
                 ^name soar-agent)
     -(<s> ^current-goal)
+    -(<s> ^game-finished true)
 -->
     (<s>    ^operator <o> + > =)
     (<o>    ^name set-current-goal)
@@ -610,7 +644,8 @@ sp {top-state*apply*record-death
                 ^context <c>
                 ^epmem.present-id <id>)
 -->
-    (<s>    ^dead true)
+    (<s>    ^dead true
+            ^game-finished true)
     (<c>    ^sub-context <e>)
     (<e>    ^goal died
             ^class agent
@@ -877,6 +912,30 @@ sp {achieve-objective*propose*complete-objective
     (write (crlf) |>>> [SOAR AGENT] PROPOSE complete-objective <<<| (crlf))
 }
 
+### Opening the chest runs RPG Maker's Game Over, so the chest is never erased and I never
+### get to stand on it. Game over while I'm next to the chest I was heading for (and still
+### alive) means I opened it.
+sp {achieve-objective*propose*complete-objective*game-over
+    (state <s>  ^superstate.operator <so>
+                ^top-state.io.input-link <il>)
+    (<so>   ^name achieve-objective
+            ^obj <obj>)
+    (<obj>  ^class chest
+            ^x <x>
+            ^y <y>)
+    (<il>   ^game-over true
+            ^health.hp > 0
+            ^my-location <loc>)
+    (<loc>  ^<< north south east west >> <cell>)
+    (<cell> ^x <x>
+            ^y <y>)
+-->
+    (<s>    ^operator <o> + >)
+    (<o>    ^name complete-objective
+            ^obj <obj>)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE complete-objective (game over beside the chest) <<<| (crlf))
+}
+
 ### Moves the object from ^known-objects to ^completed-objects (so record-seen doesn't
 ### re-record it while it's still in view) and clears the goal so a new one is set.
 sp {achieve-objective*apply*complete-objective
@@ -934,6 +993,38 @@ sp {achieve-objective*apply*complete-objective*revisit-door
     (<ts>   ^frontier <nf>)
     (<nf>   ^x <x> ^y <y>)
     (write (crlf) |>>> [SOAR AGENT] APPLY complete-objective: door | <n> | is open, revisit [| <x> |, | <y> |] <<<| (crlf))
+}
+
+### There is only one chest: opening it achieves the agent's objective and ends the game,
+### which starts the explanation (see top-state*propose*narrative*game-finished).
+sp {achieve-objective*apply*complete-objective*finish-game
+    (state <s>  ^operator <o>
+                ^top-state <ts>)
+    (<o>    ^name complete-objective
+            ^obj.class chest)
+-->
+    (<ts>   ^game-finished true)
+    (write (crlf) |>>> [SOAR AGENT] APPLY complete-objective: chest opened, objective achieved <<<| (crlf))
+}
+
+### Narrative: achieving the objective (opening the one treasure chest) is recorded as its own
+### instant event, so the story ends by saying the goal was met, not just that a chest was
+### reached. Its start is after the open-chest segment's, so it is narrated last.
+sp {achieve-objective*apply*complete-objective*record-objective-achieved
+    (state <s>  ^operator <o>
+                ^top-state <ts>)
+    (<o>    ^name complete-objective
+            ^obj.class chest)
+    (<ts>   ^context <c>
+            ^epmem.present-id <id>)
+-->
+    (<c>    ^sub-context <e>)
+    (<e>    ^goal objective-achieved
+            ^class chest
+            ^name any
+            ^start <id>
+            ^end <id>)
+    (write (crlf) |>>> [SOAR AGENT] APPLY record objective-achieved event <<<| (crlf))
 }
 
 ### Narrative: mark the segment being tracked as successful (chest opened / switch pressed).
@@ -1159,6 +1250,8 @@ sp {context*prefer*context-operators
 
 ### + > = (not + >) so it doesn't tie with bookkeeping operators (+ > =) that happen to be
 ### proposed when the explain command arrives; it still beats the goal operators (+ =).
+### Explain automatically once the chest has been opened (the game is over), or on request
+### with ^io.input-link.command explain (e.g. added from the debugger).
 sp {top-state*propose*narrative
     (state <s>  ^superstate nil
                 ^io.input-link.command explain
@@ -1167,6 +1260,16 @@ sp {top-state*propose*narrative
     (<s> ^operator <o> + > =)
     (<o> ^name narrative)
     (write (crlf) |>>> [SOAR AGENT] PROPOSE narritive Problem Space <<< | (crlf))
+}
+
+sp {top-state*propose*narrative*game-finished
+    (state <s>  ^superstate nil
+                ^game-finished true
+                ^name soar-agent)
+-->
+    (<s> ^operator <o> + > =)
+    (<o> ^name narrative)
+    (write (crlf) |>>> [SOAR AGENT] PROPOSE narritive Problem Space (objective achieved) <<< | (crlf))
 }
 
 ### The segment that was in progress when explain arrived would otherwise never be narrated.
@@ -1508,6 +1611,24 @@ sp {narrate*apply*generate-segment*achieve-defeat-monster*no-hp
 }
 
 # being defeated (game lost)
+sp {narrate*apply*generate-segment*objective-achieved
+    (state <s>  ^operator <o>
+                ^top-state.context <c>
+                ^top-state.io.output-link <ol>)
+    (<o>    ^name generate-segment
+            ^sub-context <sc>)
+    (<sc>   ^goal objective-achieved
+            ^start <start>
+            ^end <end>)
+-->
+    (<ol> ^narrate <n>)
+    (<n>    ^goal objective-achieved
+            ^start <start>
+            ^end <end>)
+    (<c> ^sub-context <sc> -)
+    (write (crlf) |>>> [SOAR AGENT] APPLY generate-segment [objective-achieved] <<< | (crlf))
+}
+
 sp {narrate*apply*generate-segment*died
     (state <s>  ^operator <o>
                 ^top-state.context <c>
