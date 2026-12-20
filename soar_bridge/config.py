@@ -39,3 +39,7 @@ STARTUP_TIMESTAMP = time.strftime("%Y%m%d_%H%M%S")
 BRIDGE_LOGS_DIR = PROJECT_ROOT / "logs" / "bridge_logs"
 NARRATIVE_LOGS_DIR = PROJECT_ROOT / "logs" / "narrative"
 DEFAULT_BRIDGE_LOG_FILE = str(BRIDGE_LOGS_DIR / f"bridge_{STARTUP_TIMESTAMP}.log")
+
+# Narrate the raw bridge log with LogNarrateLLM after the Soar narrative (log_narrative_*.txt).
+# Turn off when using qwen3:4b, which can't produce a useful account from a ~45k-token log.
+ENABLE_LOG_NARRATION = True

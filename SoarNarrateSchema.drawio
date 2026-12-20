@@ -1,4 +1,4 @@
-<mxfile host="Electron" agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) draw.io/27.0.9 Chrome/134.0.6998.205 Electron/35.4.0 Safari/537.36" version="27.0.9" pages="4">
+<mxfile host="Electron" agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) draw.io/27.0.9 Chrome/134.0.6998.205 Electron/35.4.0 Safari/537.36" version="27.0.9" pages="8">
   <diagram name="Working Memory" id="nShInWPWhxrRUcZtbSJ9">
     <mxGraphModel dx="3790" dy="761" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
       <root>
@@ -578,85 +578,6 @@
       </root>
     </mxGraphModel>
   </diagram>
-  <diagram id="jslGyxC8CkAO1Di-cRog" name="Narrative System">
-    <mxGraphModel dx="1678" dy="1029" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
-      <root>
-        <mxCell id="0" />
-        <mxCell id="1" parent="0" />
-        <mxCell id="SdEl_1HJPp8eK3lBlXKA-6" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="SdEl_1HJPp8eK3lBlXKA-1" target="SdEl_1HJPp8eK3lBlXKA-5">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
-        <mxCell id="SdEl_1HJPp8eK3lBlXKA-1" value="explain request on input-link" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
-          <mxGeometry x="360" y="60" width="120" height="60" as="geometry" />
-        </mxCell>
-        <mxCell id="SdEl_1HJPp8eK3lBlXKA-8" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="SdEl_1HJPp8eK3lBlXKA-5" target="SdEl_1HJPp8eK3lBlXKA-7">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
-        <mxCell id="SdEl_1HJPp8eK3lBlXKA-5" value="Enter XAI Problem Space" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
-          <mxGeometry x="360" y="160" width="120" height="60" as="geometry" />
-        </mxCell>
-        <mxCell id="SdEl_1HJPp8eK3lBlXKA-10" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="SdEl_1HJPp8eK3lBlXKA-7" target="SdEl_1HJPp8eK3lBlXKA-9">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
-        <mxCell id="SdEl_1HJPp8eK3lBlXKA-7" value="Extract the Events from Soars Episodic Memory" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
-          <mxGeometry x="360" y="250" width="120" height="60" as="geometry" />
-        </mxCell>
-        <mxCell id="SdEl_1HJPp8eK3lBlXKA-12" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="SdEl_1HJPp8eK3lBlXKA-9" target="SdEl_1HJPp8eK3lBlXKA-11">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
-        <mxCell id="SdEl_1HJPp8eK3lBlXKA-9" value="Propose Narrative Operator for each Event" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
-          <mxGeometry x="360" y="340" width="120" height="60" as="geometry" />
-        </mxCell>
-        <mxCell id="SdEl_1HJPp8eK3lBlXKA-14" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="SdEl_1HJPp8eK3lBlXKA-11" target="SdEl_1HJPp8eK3lBlXKA-13">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
-        <mxCell id="SdEl_1HJPp8eK3lBlXKA-11" value="Operator Extracts Inputs, Outputs, and Actions for the event." style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
-          <mxGeometry x="360" y="440" width="120" height="60" as="geometry" />
-        </mxCell>
-        <mxCell id="SdEl_1HJPp8eK3lBlXKA-16" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="SdEl_1HJPp8eK3lBlXKA-13" target="SdEl_1HJPp8eK3lBlXKA-15">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
-        <mxCell id="SdEl_1HJPp8eK3lBlXKA-13" value="Output WME to output-link" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
-          <mxGeometry x="360" y="540" width="120" height="60" as="geometry" />
-        </mxCell>
-        <mxCell id="SdEl_1HJPp8eK3lBlXKA-18" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="SdEl_1HJPp8eK3lBlXKA-15" target="SdEl_1HJPp8eK3lBlXKA-17">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
-        <mxCell id="SdEl_1HJPp8eK3lBlXKA-15" value="Bridge Pickups CMD and sends WME&#39;s to LLM" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
-          <mxGeometry x="360" y="640" width="120" height="60" as="geometry" />
-        </mxCell>
-        <mxCell id="SdEl_1HJPp8eK3lBlXKA-20" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="SdEl_1HJPp8eK3lBlXKA-17" target="SdEl_1HJPp8eK3lBlXKA-19">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
-        <mxCell id="SdEl_1HJPp8eK3lBlXKA-17" value="LLM Generates Event Description" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
-          <mxGeometry x="360" y="730" width="120" height="60" as="geometry" />
-        </mxCell>
-        <mxCell id="SdEl_1HJPp8eK3lBlXKA-22" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="SdEl_1HJPp8eK3lBlXKA-19" target="SdEl_1HJPp8eK3lBlXKA-21">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
-        <mxCell id="SdEl_1HJPp8eK3lBlXKA-19" value="Event Description appended to current narrative" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
-          <mxGeometry x="360" y="830" width="120" height="60" as="geometry" />
-        </mxCell>
-        <mxCell id="SdEl_1HJPp8eK3lBlXKA-23" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="SdEl_1HJPp8eK3lBlXKA-21" target="SdEl_1HJPp8eK3lBlXKA-11">
-          <mxGeometry relative="1" as="geometry">
-            <Array as="points">
-              <mxPoint x="240" y="970" />
-              <mxPoint x="240" y="470" />
-            </Array>
-          </mxGeometry>
-        </mxCell>
-        <mxCell id="SdEl_1HJPp8eK3lBlXKA-25" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="SdEl_1HJPp8eK3lBlXKA-21" target="SdEl_1HJPp8eK3lBlXKA-24">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
-        <mxCell id="SdEl_1HJPp8eK3lBlXKA-21" value="More Events?" style="rhombus;whiteSpace=wrap;html=1;rounded=1;" vertex="1" parent="1">
-          <mxGeometry x="380" y="930" width="80" height="80" as="geometry" />
-        </mxCell>
-        <mxCell id="SdEl_1HJPp8eK3lBlXKA-24" value="Output Narrative" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
-          <mxGeometry x="510" y="940" width="120" height="60" as="geometry" />
-        </mxCell>
-      </root>
-    </mxGraphModel>
-  </diagram>
   <diagram id="UA6ZJlY27fAEFzo4dQFF" name="LLM-MAS">
     <mxGraphModel dx="1426" dy="875" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
       <root>
@@ -682,6 +603,237 @@
         </mxCell>
         <mxCell id="UFJR10Wn1paTEI7rDbjY-6" value="Narrative Writer" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
           <mxGeometry x="100" y="270" width="120" height="60" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="jslGyxC8CkAO1Di-cRog" name="Narrative System">
+    <mxGraphModel dx="1426" dy="875" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="SdEl_1HJPp8eK3lBlXKA-6" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" parent="1" source="SdEl_1HJPp8eK3lBlXKA-1" target="SdEl_1HJPp8eK3lBlXKA-5" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="SdEl_1HJPp8eK3lBlXKA-1" value="explain request on input-link" style="rounded=1;whiteSpace=wrap;html=1;" parent="1" vertex="1">
+          <mxGeometry x="360" y="60" width="120" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="SdEl_1HJPp8eK3lBlXKA-8" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" parent="1" source="SdEl_1HJPp8eK3lBlXKA-5" target="SdEl_1HJPp8eK3lBlXKA-7" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="SdEl_1HJPp8eK3lBlXKA-5" value="Enter XAI Problem Space" style="rounded=1;whiteSpace=wrap;html=1;" parent="1" vertex="1">
+          <mxGeometry x="360" y="160" width="120" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="SdEl_1HJPp8eK3lBlXKA-10" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" parent="1" source="SdEl_1HJPp8eK3lBlXKA-7" target="SdEl_1HJPp8eK3lBlXKA-9" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="SdEl_1HJPp8eK3lBlXKA-7" value="Extract the Events from Soars Memory" style="rounded=1;whiteSpace=wrap;html=1;" parent="1" vertex="1">
+          <mxGeometry x="360" y="250" width="120" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="SdEl_1HJPp8eK3lBlXKA-12" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" parent="1" source="SdEl_1HJPp8eK3lBlXKA-9" target="SdEl_1HJPp8eK3lBlXKA-11" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="SdEl_1HJPp8eK3lBlXKA-9" value="Propose Narrative Operator for each Event" style="rounded=1;whiteSpace=wrap;html=1;" parent="1" vertex="1">
+          <mxGeometry x="360" y="340" width="120" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="SdEl_1HJPp8eK3lBlXKA-14" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" parent="1" source="SdEl_1HJPp8eK3lBlXKA-11" target="SdEl_1HJPp8eK3lBlXKA-13" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="SdEl_1HJPp8eK3lBlXKA-11" value="Operator Extracts Inputs, Outputs, and Actions for the event." style="rounded=1;whiteSpace=wrap;html=1;" parent="1" vertex="1">
+          <mxGeometry x="360" y="440" width="120" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="SdEl_1HJPp8eK3lBlXKA-16" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" parent="1" source="SdEl_1HJPp8eK3lBlXKA-13" target="SdEl_1HJPp8eK3lBlXKA-15" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="SdEl_1HJPp8eK3lBlXKA-13" value="Output WME to output-link" style="rounded=1;whiteSpace=wrap;html=1;" parent="1" vertex="1">
+          <mxGeometry x="360" y="540" width="120" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="SdEl_1HJPp8eK3lBlXKA-18" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" parent="1" source="SdEl_1HJPp8eK3lBlXKA-15" target="SdEl_1HJPp8eK3lBlXKA-17" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="SdEl_1HJPp8eK3lBlXKA-15" value="Bridge Pickups CMD and sends WME&#39;s to LLM" style="rounded=1;whiteSpace=wrap;html=1;" parent="1" vertex="1">
+          <mxGeometry x="360" y="640" width="120" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="SdEl_1HJPp8eK3lBlXKA-20" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" parent="1" source="SdEl_1HJPp8eK3lBlXKA-17" target="SdEl_1HJPp8eK3lBlXKA-19" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="SdEl_1HJPp8eK3lBlXKA-17" value="LLM Generates Event Description" style="rounded=1;whiteSpace=wrap;html=1;" parent="1" vertex="1">
+          <mxGeometry x="360" y="730" width="120" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="SdEl_1HJPp8eK3lBlXKA-22" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" parent="1" source="SdEl_1HJPp8eK3lBlXKA-19" target="SdEl_1HJPp8eK3lBlXKA-21" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="SdEl_1HJPp8eK3lBlXKA-19" value="Event Description appended to current narrative" style="rounded=1;whiteSpace=wrap;html=1;" parent="1" vertex="1">
+          <mxGeometry x="360" y="830" width="120" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="SdEl_1HJPp8eK3lBlXKA-23" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" parent="1" source="SdEl_1HJPp8eK3lBlXKA-21" target="SdEl_1HJPp8eK3lBlXKA-11" edge="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="240" y="970" />
+              <mxPoint x="240" y="470" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="SdEl_1HJPp8eK3lBlXKA-25" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" parent="1" source="SdEl_1HJPp8eK3lBlXKA-21" target="SdEl_1HJPp8eK3lBlXKA-24" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="SdEl_1HJPp8eK3lBlXKA-21" value="More Events?" style="rhombus;whiteSpace=wrap;html=1;rounded=1;" parent="1" vertex="1">
+          <mxGeometry x="380" y="930" width="80" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="SdEl_1HJPp8eK3lBlXKA-24" value="Output Narrative" style="rounded=1;whiteSpace=wrap;html=1;" parent="1" vertex="1">
+          <mxGeometry x="510" y="940" width="120" height="60" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="5SuD47jZUMJX38keWmU3" name="Implementation">
+    <mxGraphModel dx="1426" dy="875" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="L2HKEHbVhut5ZUAdJtpp-3" value="RPG Maker MZ" style="rounded=0;whiteSpace=wrap;html=1;" parent="1" vertex="1">
+          <mxGeometry x="260" y="290" width="120" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="L2HKEHbVhut5ZUAdJtpp-5" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;startFill=1;" parent="1" source="L2HKEHbVhut5ZUAdJtpp-4" target="L2HKEHbVhut5ZUAdJtpp-3" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="L2HKEHbVhut5ZUAdJtpp-8" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;startFill=1;" parent="1" source="L2HKEHbVhut5ZUAdJtpp-4" target="L2HKEHbVhut5ZUAdJtpp-6" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="L2HKEHbVhut5ZUAdJtpp-25" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" parent="1" source="L2HKEHbVhut5ZUAdJtpp-4" target="L2HKEHbVhut5ZUAdJtpp-21" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="L2HKEHbVhut5ZUAdJtpp-26" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" parent="1" source="L2HKEHbVhut5ZUAdJtpp-4" target="L2HKEHbVhut5ZUAdJtpp-22" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="L2HKEHbVhut5ZUAdJtpp-27" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" parent="1" source="L2HKEHbVhut5ZUAdJtpp-4" target="L2HKEHbVhut5ZUAdJtpp-23" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="L2HKEHbVhut5ZUAdJtpp-28" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" parent="1" source="L2HKEHbVhut5ZUAdJtpp-4" target="L2HKEHbVhut5ZUAdJtpp-24" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="L2HKEHbVhut5ZUAdJtpp-4" value="Soar Narrate Bridge" style="rounded=0;whiteSpace=wrap;html=1;" parent="1" vertex="1">
+          <mxGeometry x="300" y="420" width="320" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="L2HKEHbVhut5ZUAdJtpp-6" value="Soar Kernel" style="rounded=0;whiteSpace=wrap;html=1;" parent="1" vertex="1">
+          <mxGeometry x="300" y="540" width="320" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="L2HKEHbVhut5ZUAdJtpp-9" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" parent="1" source="L2HKEHbVhut5ZUAdJtpp-7" target="L2HKEHbVhut5ZUAdJtpp-6" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="L2HKEHbVhut5ZUAdJtpp-7" value="Model File" style="shape=document;whiteSpace=wrap;html=1;boundedLbl=1;" parent="1" vertex="1">
+          <mxGeometry x="690" y="530" width="120" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="L2HKEHbVhut5ZUAdJtpp-12" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;startFill=1;" parent="1" source="L2HKEHbVhut5ZUAdJtpp-11" target="L2HKEHbVhut5ZUAdJtpp-4" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="L2HKEHbVhut5ZUAdJtpp-18" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;startFill=1;" parent="1" source="L2HKEHbVhut5ZUAdJtpp-11" target="L2HKEHbVhut5ZUAdJtpp-17" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="L2HKEHbVhut5ZUAdJtpp-11" value="Soar Narrate Agent" style="rounded=0;whiteSpace=wrap;html=1;" parent="1" vertex="1">
+          <mxGeometry x="400" y="290" width="120" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="L2HKEHbVhut5ZUAdJtpp-15" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;entryX=0.5;entryY=0;entryDx=0;entryDy=0;startArrow=classic;startFill=1;" parent="1" source="L2HKEHbVhut5ZUAdJtpp-13" target="L2HKEHbVhut5ZUAdJtpp-4" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="L2HKEHbVhut5ZUAdJtpp-13" value="Log Narrate Agent" style="rounded=0;whiteSpace=wrap;html=1;" parent="1" vertex="1">
+          <mxGeometry x="540" y="290" width="120" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="L2HKEHbVhut5ZUAdJtpp-17" value="Claude Sonnet 4.6" style="ellipse;shape=cloud;whiteSpace=wrap;html=1;" parent="1" vertex="1">
+          <mxGeometry x="310" y="150" width="120" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="L2HKEHbVhut5ZUAdJtpp-20" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;startFill=1;" parent="1" source="L2HKEHbVhut5ZUAdJtpp-19" target="L2HKEHbVhut5ZUAdJtpp-11" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="L2HKEHbVhut5ZUAdJtpp-19" value="Qwen 3:4b" style="ellipse;shape=cloud;whiteSpace=wrap;html=1;" parent="1" vertex="1">
+          <mxGeometry x="470" y="150" width="120" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="L2HKEHbVhut5ZUAdJtpp-21" value="bridge logs" style="shape=document;whiteSpace=wrap;html=1;boundedLbl=1;" parent="1" vertex="1">
+          <mxGeometry x="40" y="275" width="120" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="L2HKEHbVhut5ZUAdJtpp-22" value="agent log" style="shape=document;whiteSpace=wrap;html=1;boundedLbl=1;" parent="1" vertex="1">
+          <mxGeometry x="40" y="365" width="120" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="L2HKEHbVhut5ZUAdJtpp-23" value="soar narration" style="shape=document;whiteSpace=wrap;html=1;boundedLbl=1;" parent="1" vertex="1">
+          <mxGeometry x="40" y="455" width="120" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="L2HKEHbVhut5ZUAdJtpp-24" value="log narration" style="shape=document;whiteSpace=wrap;html=1;boundedLbl=1;" parent="1" vertex="1">
+          <mxGeometry x="40" y="545" width="120" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="L2HKEHbVhut5ZUAdJtpp-30" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" parent="1" source="L2HKEHbVhut5ZUAdJtpp-29" target="L2HKEHbVhut5ZUAdJtpp-13" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="L2HKEHbVhut5ZUAdJtpp-29" value="agent log" style="shape=document;whiteSpace=wrap;html=1;boundedLbl=1;" parent="1" vertex="1">
+          <mxGeometry x="690" y="280" width="120" height="80" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="cp4t1LZtBlp_VPm7tXJA" name="Event Schema Example">
+    <mxGraphModel dx="1426" dy="875" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="mmStMKD_sCWIfqLP7nu-" name="Soar Diagram">
+    <mxGraphModel dx="1426" dy="875" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="UyZdVHtb5UjISHpc1rKp-12" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;" edge="1" parent="1" source="UyZdVHtb5UjISHpc1rKp-1" target="UyZdVHtb5UjISHpc1rKp-8">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="UyZdVHtb5UjISHpc1rKp-1" value="Working Memory" style="whiteSpace=wrap;html=1;aspect=fixed;" vertex="1" parent="1">
+          <mxGeometry x="380" y="260" width="90" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="UyZdVHtb5UjISHpc1rKp-13" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=none;startFill=0;" edge="1" parent="1" source="UyZdVHtb5UjISHpc1rKp-2" target="UyZdVHtb5UjISHpc1rKp-1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="UyZdVHtb5UjISHpc1rKp-2" value="Procedural Memory" style="whiteSpace=wrap;html=1;aspect=fixed;" vertex="1" parent="1">
+          <mxGeometry x="315" y="110" width="90" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="UyZdVHtb5UjISHpc1rKp-14" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;entryX=0.5;entryY=0;entryDx=0;entryDy=0;endArrow=none;startFill=0;" edge="1" parent="1" source="UyZdVHtb5UjISHpc1rKp-4" target="UyZdVHtb5UjISHpc1rKp-1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="UyZdVHtb5UjISHpc1rKp-4" value="Semantic Memory" style="whiteSpace=wrap;html=1;aspect=fixed;" vertex="1" parent="1">
+          <mxGeometry x="445" y="110" width="90" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="UyZdVHtb5UjISHpc1rKp-11" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="UyZdVHtb5UjISHpc1rKp-7" target="UyZdVHtb5UjISHpc1rKp-1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="UyZdVHtb5UjISHpc1rKp-7" value="Input Link (Perception)" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="260" y="390" width="120" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="UyZdVHtb5UjISHpc1rKp-8" value="Output Link (Motor)" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="460" y="390" width="120" height="60" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="I9WjbzopzWUei0oqJ3Za" name="Prompt Template">
+    <mxGraphModel dx="1783" dy="1094" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="IeMK_9ZkQl34lcwHJRS1-2" value="The World: Description of Various elements the agent can interact with in the world." style="rounded=0;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="10" y="60" width="600" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="IeMK_9ZkQl34lcwHJRS1-4" value="Goal Descriptions: Include a high level description of each distinct goal time" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="10" y="200" width="600" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="IeMK_9ZkQl34lcwHJRS1-5" value="Instructions:&#xa;            - Segments arrive in chronological order. You are given the earlier segments and how they were described,&#xa;              followed by the next segment. Describe only the next segment; use the earlier ones to connect the story&#xa;              (e.g. why I was looking for a switch), but don&#39;t repeat what they already said.&#xa;            - Answer as the agent responding to the question &quot;What did you do?&quot;, in the first person and the past&#xa;              tense, in one or two sentences.&#xa;            - Describe only what the segments support. Don&#39;t invent details, motives, locations, or outcomes.&#xa;            - Never mention Soar identifiers (e.g. N42) or goal names (e.g. achieve-find-chest).&#xa;            - Return only the description, with no preamble or quotation marks." style="text;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="10" y="270" width="560" height="210" as="geometry" />
+        </mxCell>
+        <mxCell id="IeMK_9ZkQl34lcwHJRS1-6" value="Example Outputs" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="10" y="470" width="600" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="IeMK_9ZkQl34lcwHJRS1-7" value="You turn event segments from an autonomous agent into a short first-person story of what it did." style="text;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="10" y="10" width="560" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="IeMK_9ZkQl34lcwHJRS1-8" value="Segment format:&#xa;                (&lt;id&gt; ^goal &lt;goal-name&gt; ^start &lt;number&gt; ^end &lt;number&gt; [other attributes])&#xa;            Attributes can appear in any order. ^start and ^end only tell you how long the activity lasted&#xa;            (see the timing rule below); they are not times to report." style="text;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="10" y="130" width="560" height="80" as="geometry" />
         </mxCell>
       </root>
     </mxGraphModel>

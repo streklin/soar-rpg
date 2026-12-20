@@ -4,6 +4,7 @@ import logging
 import time
 import sys
 import argparse
+import csv
 from typing import Optional
 from pathlib import Path
 
@@ -19,7 +20,8 @@ from soar_bridge.config import (
     DEFAULT_SOAR_AGENT_FILE,
     BRIDGE_LOGS_DIR,
     NARRATIVE_LOGS_DIR,
-    DEFAULT_BRIDGE_LOG_FILE
+    DEFAULT_BRIDGE_LOG_FILE,
+    ENABLE_LOG_NARRATION
 )
 from soar_bridge.sml_manager import SoarSMLManager
 from soar_bridge.soar_narrate_llm import SoarNarrateLLM
@@ -124,11 +126,77 @@ class SoarBridgeServer:
                 return Path(handler.baseFilename)
         return LogNarrateLLM.find_latest_log(BRIDGE_LOGS_DIR)
 
+    def _write_token_usage_report(self, timestamp: str) -> None:
+        """
+        Writes the token usage of this run's narration LLMs to
+        logs/narrative/token_usage_TIMESTAMP.json (totals plus every call) and appends one
+        summary row per LLM to logs/narrative/token_usage_summary.csv for analysis.
+        """
+        try:
+            trackers = [llm.usage for llm in (self.narrate_llm, self.log_narrate_llm) if llm is not None]
+            if not trackers:
+                return
+            log_file = self._current_log_file()
+            report = {
+                "timestamp": timestamp,
+                "bridge_log": log_file.name if log_file else None,
+                "llms": [t.report() for t in trackers],
+            }
+            NARRATIVE_LOGS_DIR.mkdir(parents=True, exist_ok=True)
+            report_file = NARRATIVE_LOGS_DIR / f"token_usage_{timestamp}.json"
+            report_file.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+
+            summary_file = NARRATIVE_LOGS_DIR / "token_usage_summary.csv"
+            fields = ["timestamp", "bridge_log", "llm", "model", "calls", "input_tokens",
+                      "output_tokens", "total_tokens", "reasoning_tokens", "cache_read_tokens",
+                      "cache_write_tokens", "seconds"]
+            new_file = not summary_file.exists()
+            if not new_file:
+                # Rows written before a column was added: rewrite the file with the current
+                # columns (missing values left empty) so new rows line up with the header.
+                with summary_file.open(newline="", encoding="utf-8") as f:
+                    reader = csv.DictReader(f)
+                    old_rows, old_fields = list(reader), reader.fieldnames
+                if old_fields != fields:
+                    with summary_file.open("w", newline="", encoding="utf-8") as f:
+                        writer = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
+                        writer.writeheader()
+                        writer.writerows(old_rows)
+            with summary_file.open("a", newline="", encoding="utf-8") as f:
+                writer = csv.DictWriter(f, fieldnames=fields)
+                if new_file:
+                    writer.writeheader()
+                for t in trackers:
+                    writer.writerow({"timestamp": timestamp, "bridge_log": report["bridge_log"],
+                                     "llm": t.name, "model": t.model, **t.totals()})
+
+            logger.info(f"[IMPORTANT] [OUTPUT] [NARRATIVE] Token usage report saved to '{report_file}'")
+
+            # The two final datapoints: total input/output tokens of each narration LLM.
+            def total_line(label: str, llm) -> str:
+                if llm is None:
+                    return f"  {label:<9} not run"
+                t = llm.usage.totals()
+                return (f"  {label:<9} input={t['input_tokens']:,}  output={t['output_tokens']:,}  "
+                        f"total={t['total_tokens']:,}  (input includes cache read={t['cache_read_tokens']:,}, "
+                        f"cache write={t['cache_write_tokens']:,}; {t['calls']} calls, {llm.usage.model})")
+            logger.info(
+                "[IMPORTANT] [OUTPUT] [NARRATIVE] TOTAL TOKENS USED\n"
+                + total_line("soar_llm", self.narrate_llm) + "\n"
+                + total_line("log_llm", self.log_narrate_llm)
+            )
+        except Exception as e:
+            logger.error(f"Error writing the token usage report: {e}", exc_info=True)
+
     async def _narrate_latest_log(self, timestamp: str) -> None:
         """
         Narrates the most recent bridge log with LogNarrateLLM and saves it next to the
         Soar-generated narrative as log_narrative_TIMESTAMP.txt.
+        Does nothing when ENABLE_LOG_NARRATION is off (see config.py).
         """
+        if not ENABLE_LOG_NARRATION:
+            logger.info("[OUTPUT] [NARRATIVE] Log narration is disabled (ENABLE_LOG_NARRATION = False); skipping.")
+            return
         log_file = self._current_log_file()
         if log_file is None or not log_file.is_file():
             logger.warning("[OUTPUT] [NARRATIVE] No bridge log found; skipping log narration.")
@@ -204,6 +272,7 @@ class SoarBridgeServer:
                     logger.error(f"Error building or saving final narrative on 'close-narration': {e}", exc_info=True)
                 else:
                     await self._narrate_latest_log(timestamp)
+                    self._write_token_usage_report(timestamp)
                 if self.exit_after_narration and self.narration_finished is not None:
                     logger.info("[IMPORTANT] [NARRATIVE] Explanation complete; shutting down the bridge.")
                     self.narration_finished.set()

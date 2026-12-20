@@ -1,6 +1,10 @@
 from pathlib import Path
 from dotenv import load_dotenv
 from langchain.agents import create_agent
+from langchain_core.messages import SystemMessage
+from langchain_ollama import ChatOllama
+import time
+from soar_bridge.token_usage import TokenUsageTracker
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
@@ -104,30 +108,59 @@ class SoarNarrateLLM():
             Output: My health ran out, and I was defeated.
         """
 
+        model_name = "claude-sonnet-4-6"   # local alternative: "qwen3:4b"
+        # token usage of every call, written to the run's token usage report
+        self.usage = TokenUsageTracker(name="soar_narrate", model=model_name)
+
+        # Claude via the Anthropic API (key read from .env).
+        # Prompt caching: the system prompt (~1.5k tokens, above Sonnet 4.6's 1,024-token
+        # minimum) is identical on every segment call, so it is marked as a cache breakpoint.
+        # The first call writes it (1.25x input price) and later calls within 5 minutes of
+        # each other read it (0.1x). Segments arrive seconds apart, so the cache stays warm
+        # for the whole narration. The user message (earlier segments + next segment) comes
+        # after the breakpoint and is sent uncached.
         self.agent = create_agent(
-            model="claude-sonnet-4-6",
-            system_prompt=self.system_prompt
+            model=model_name,
+            system_prompt=SystemMessage(content=[{
+                "type": "text",
+                "text": self.system_prompt,
+                "cache_control": {"type": "ephemeral"},
+            }])
         )
+
+        # Local Qwen3 4B served by Ollama (`ollama pull qwen3:4b`); set model_name to "qwen3:4b".
+        # model = ChatOllama(
+        #     model=model_name,
+        #     temperature=1.0,   # Anthropic's default, which the Claude runs used
+        #     num_ctx=16384,     # system prompt + earlier segments stay well under this
+        #     reasoning=True,    # Qwen3 thinks first; keep the thinking out of the narrative text
+        # )
+        # self.agent = create_agent(
+        #     model=model,
+        #     system_prompt=self.system_prompt
+        # )
 
     def produce_next_segment(self, wme: str) -> str:
         """
         Generates the next step of the narrative.
         """
+        started = time.perf_counter()
         result = self.agent.invoke(
             {"messages": [{"role": "user", "content": self._build_user_message(wme)}]}
         )
+        self.usage.record(wme, result["messages"], started)
 
         last_msg = result["messages"][-1]
         blocks = getattr(last_msg, "content_blocks", None)
         if isinstance(blocks, list) and blocks:
             text_parts = []
             for b in blocks:
-                if isinstance(b, dict) and "text" in b:
-                    text_parts.append(str(b["text"]))
+                if isinstance(b, dict):
+                    # skip non-text blocks such as Qwen3's "reasoning" block
+                    if b.get("type", "text") == "text" and "text" in b:
+                        text_parts.append(str(b["text"]))
                 elif isinstance(b, str):
                     text_parts.append(b)
-                else:
-                    text_parts.append(str(b))
             segment_text = " ".join(text_parts).strip()
         elif isinstance(getattr(last_msg, "content", None), str):
             segment_text = last_msg.content.strip()

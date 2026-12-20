@@ -3,6 +3,9 @@ from pathlib import Path
 from typing import Optional
 from dotenv import load_dotenv
 from langchain.agents import create_agent
+from langchain_ollama import ChatOllama
+import time
+from soar_bridge.token_usage import TokenUsageTracker
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
@@ -96,10 +99,30 @@ class LogNarrateLLM():
                 I explored the map for a long time without finding anything.
         """
 
+        model_name = "claude-sonnet-4-6"   # local alternative: "qwen3:4b"
+        # token usage of every call, written to the run's token usage report
+        self.usage = TokenUsageTracker(name="log_narrate", model=model_name)
+
+        # Claude via the Anthropic API (key read from .env).
+        # No prompt caching here: this narrator makes one call per run, and the log that makes
+        # up most of the prompt is different every run, so a cache entry would never be read
+        # (and writing one costs 1.25x the input price).
         self.agent = create_agent(
-            model="claude-sonnet-4-6",
+            model=model_name,
             system_prompt=self.system_prompt
         )
+
+        # Local Qwen3 4B served by Ollama (`ollama pull qwen3:4b`); set model_name to "qwen3:4b".
+        # model = ChatOllama(
+        #     model=model_name,
+        #     temperature=1.0,   # Anthropic's default, which the Claude runs used
+        #     num_ctx=65536,     # a full run log is ~30k tokens; Ollama silently drops the start of an over-long prompt
+        #     reasoning=True,    # Qwen3 thinks first; keep the thinking out of the narrative text
+        # )
+        # self.agent = create_agent(
+        #     model=model,
+        #     system_prompt=self.system_prompt
+        # )
 
     @staticmethod
     def find_latest_log(log_dir: Path) -> Optional[Path]:
@@ -136,9 +159,11 @@ class LogNarrateLLM():
 
         prompt = f"Here is the agent's log. What did you do?\n\n{log_text}"
 
+        started = time.perf_counter()
         result = self.agent.invoke(
             {"messages": [{"role": "user", "content": prompt}]}
         )
+        self.usage.record(log_path.name, result["messages"], started)
 
         return self._extract_text(result["messages"][-1])
 
@@ -152,7 +177,8 @@ class LogNarrateLLM():
             parts = []
             for b in blocks:
                 if isinstance(b, dict):
-                    if "text" in b:
+                    # skip non-text blocks such as Qwen3's "reasoning" block
+                    if b.get("type", "text") == "text" and "text" in b:
                         parts.append(str(b["text"]))
                 elif isinstance(b, str):
                     parts.append(b)
